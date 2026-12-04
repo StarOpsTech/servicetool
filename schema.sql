@@ -182,3 +182,25 @@ grant usage on schema public to authenticated;
 grant select, insert, update, delete on public.profiles, public.stock_items, public.products,
   public.devices, public.service_records, public.service_files to authenticated;
 grant execute on function public.add_stock(text,text,text,text,date,text,int,text), public.my_role() to authenticated;
+
+-- Stock out: take a scanned item off the stock atomically (two people can never take the same unit)
+create or replace function public.remove_stock(p_id uuid, p_qty int, p_serial text)
+returns public.stock_items language plpgsql security invoker set search_path = public as $$
+declare r public.stock_items; n int := greatest(coalesce(p_qty,1),1);
+begin
+  if public.my_role() not in ('tech','admin') then raise exception 'not allowed'; end if;
+  select * into r from public.stock_items where id = p_id for update;
+  if not found then raise exception 'NOT_IN_STOCK'; end if;
+  if coalesce(p_serial,'') <> '' then
+    if not (p_serial = any(r.serials)) then raise exception 'SERIAL_NOT_IN_STOCK'; end if;
+    n := 1;
+  end if;
+  if r.qty < n then raise exception 'NOT_ENOUGH:%', r.qty; end if;
+  update public.stock_items set
+    qty = qty - n,
+    serials = case when coalesce(p_serial,'') <> '' then array_remove(serials, p_serial) else serials end,
+    counted_by = auth.uid(), updated_at = now()
+  where id = p_id returning * into r;
+  return r;
+end $$;
+grant execute on function public.remove_stock(uuid,int,text) to authenticated;

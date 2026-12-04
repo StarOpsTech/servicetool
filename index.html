@@ -198,6 +198,21 @@ summary{font-weight:600;font-size:17px;cursor:pointer}
 .sect .scroll{margin-top:10px}
 textarea{min-height:90px}
 .back{min-height:38px;padding:6px 12px 6px 8px;font-size:14px}
+/* stock in / out switch */
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;background:var(--soft);border:1px solid var(--line);border-radius:14px;margin-bottom:14px}
+.seg button{border:0;background:none;min-height:42px;border-radius:10px;color:var(--mut)}
+.seg button.on{background:var(--sf);color:var(--ink);box-shadow:var(--sh)}
+.seg button[data-m=out].on{background:var(--g);color:#fff}
+#left.outm .scan{background:var(--g)}
+#left.outm .scan svg,#left.outm .scan .beam{color:#fff;background-color:transparent}
+#left.outm .scan .beam{background:#fff;box-shadow:0 0 12px #fff}
+#left.outm #manualBtn{display:none}
+.card.out{border-color:var(--g)}
+.pick{display:grid;gap:6px;margin-bottom:6px}
+.pick button{text-align:left;display:grid;grid-template-columns:1fr auto;gap:2px 10px;font-weight:500}
+.pick button b{font-size:18px;grid-row:span 2;align-self:center}
+.pick button small{color:var(--mut)}
+tr.zero td{opacity:.5}
 /* install hint */
 .inst{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:15;max-width:440px;margin:0 auto;background:var(--dark);color:#faf8f7;border-radius:16px;padding:12px;display:flex;gap:12px;align-items:center;box-shadow:0 12px 32px rgba(0,0,0,.3)}
 .inst img{width:44px;height:44px;border-radius:10px;flex:none}
@@ -253,14 +268,18 @@ textarea{min-height:90px}
     </div>
   </div>
   <div class="grid">
-    <section class="left">
+    <section class="left" id="left">
+      <div class="seg" id="mode" role="tablist" aria-label="Stock in or out">
+        <button type="button" role="tab" data-m="in" class="on" aria-selected="true">＋ Stock in</button>
+        <button type="button" role="tab" data-m="out" aria-selected="false">− Stock out</button>
+      </div>
       <div class="loc"><label for="loc">Location / shelf</label><input id="loc" list="locs" placeholder="e.g. A-3 top shelf" autocomplete="off"><datalist id="locs"></datalist></div>
       <button class="scan" id="scanBtn" type="button" aria-label="Open camera and scan barcode">
         <svg viewBox="0 0 400 250" preserveAspectRatio="none" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" opacity=".9"><path d="M40 70V40h44M316 40h44v30M360 180v30h-44M84 210H40v-30"/></g></svg>
         <div class="beam"></div>
-        <div class="t">Open camera and scan<small>DataMatrix, GS1-128, EAN, QR</small></div>
+        <div class="t"><span id="scanT">Open camera and scan</span><small id="scanS">DataMatrix, GS1-128, EAN, QR</small></div>
       </button>
-      <form class="kb" id="kbForm" autocomplete="off"><input id="kb" placeholder="Scan with a reader or type the code" aria-label="Barcode reader or code"><button class="pri" type="submit">Add</button></form>
+      <form class="kb" id="kbForm" autocomplete="off"><input id="kb" placeholder="Scan with a reader or type the code" aria-label="Barcode reader or code"><button class="pri" type="submit" id="kbGo">Add</button></form>
       <div class="row" style="margin-top:8px"><button type="button" id="manualBtn">No barcode / add manually</button><button type="button" id="undoBtn" disabled>Undo last action</button></div>
       <p class="msg" id="msg" hidden></p>
       <form class="card" id="card" hidden autocomplete="off">
@@ -275,7 +294,16 @@ textarea{min-height:90px}
         <p class="code" id="fRaw"></p>
         <div class="row"><button class="pri" type="submit">Add to count</button><button type="button" id="cancelBtn">Cancel</button></div>
       </form>
-      <label class="chk"><input type="checkbox" id="auto"> Add without asking when scanned (known products)</label>
+      <form class="card out" id="outCard" hidden autocomplete="off">
+        <h3 id="oTitle">Take out of stock</h3>
+        <div id="oPick"></div>
+        <div id="oOne">
+          <p class="code" id="oInfo"></p>
+          <div class="fld"><span class="ai">Qty</span><div class="qty"><button type="button" data-oq="-1" aria-label="Decrease">−</button><input id="oQty" type="number" min="1" value="1" inputmode="numeric"><button type="button" data-oq="1" aria-label="Increase">+</button></div></div>
+          <div class="row"><button class="pri" type="submit">Take out of stock</button><button type="button" id="oCancel">Cancel</button></div>
+        </div>
+      </form>
+      <label class="chk"><input type="checkbox" id="auto"> <span id="autoL">Add without asking when scanned (known products)</span></label>
     </section>
     <section>
       <div class="tools">
