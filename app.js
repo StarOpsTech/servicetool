@@ -125,18 +125,20 @@ async function loadStock(){const {data,error}=await sb.from('stock_items').selec
 async function loadProducts(){const {data}=await sb.from('products').select('*').limit(10000);products={};(data||[]).forEach(p=>products[p.gtin]=p.name)}
 const loc=()=>$('loc').value.trim();
 function openCard(p,title){
-  pending=p;$('card').hidden=false;$('cardTitle').textContent=title;
+  pending=p;$('card').hidden=false;$('inBg').hidden=false;$('cardTitle').textContent=title;
   $('fName').value=p.name||products[p.gtin]||'';$('fGtin').value=p.gtin||'';$('fLot').value=p.lot||'';$('fExp').value=p.exp||'';$('fSer').value=p.serial||'';$('fQty').value=1;$('fNote').value='';
   $('fRaw').textContent=p.raw?'Scanned code: '+p.raw.replace(/\u001d/g,'‹GS›')+(p.kind?' ('+p.kind+')':''):'';
-  (p.gtin&&!$('fName').value?$('fName'):$('fQty')).focus();$('card').scrollIntoView({block:'nearest',behavior:'smooth'});
+  if(!$('fName').value)$('fName').focus();
 }
+function hideCard(){$('card').hidden=true;$('inBg').hidden=true}
+$('inBg').onclick=()=>{hideCard();pending=null;say('')};
 function handleCode(text){
   const p=parseCode(text);p.loc=loc();
   if(!p.raw){say('The code looks empty.','err');return false}
   const known=p.gtin&&products[p.gtin];
   if(p.guess)say('The code had no separator; lot and expiry were split by best guess. Please check.','warn');else say('');
   if($('auto').checked&&known&&!p.guess){p.name=known;commit(p,1,'');return true}
-  openCard(p,known?known:(p.gtin?'New product: enter its name':'Okunan kod'));return false;
+  openCard(p,known?known:(p.gtin?'New product: enter its name':'Scanned code'));return false;
 }
 async function commit(p,qty,note){
   if(!(p.gtin||'').trim()&&!(p.name||'').trim()){say('Product name or code is required.','err');return false}
@@ -169,8 +171,8 @@ $('kbForm').onsubmit=e=>{e.preventDefault();const v=$('kb').value;$('kb').value=
 $('manualBtn').onclick=()=>openCard({loc:loc()},'Manual entry');
 $('card').onsubmit=async e=>{e.preventDefault();if(!pending)return;
   const p={...pending,loc:loc(),name:$('fName').value,gtin:$('fGtin').value.trim(),lot:$('fLot').value,exp:$('fExp').value,serial:$('fSer').value};
-  if(await commit(p,Math.max(1,parseInt($('fQty').value)||1),$('fNote').value.trim())){$('card').hidden=true;pending=null}};
-$('cancelBtn').onclick=()=>{$('card').hidden=true;pending=null;say('')};
+  if(await commit(p,Math.max(1,parseInt($('fQty').value)||1),$('fNote').value.trim())){hideCard();pending=null}};
+$('cancelBtn').onclick=()=>{hideCard();pending=null;say('')};
 $('card').addEventListener('click',e=>{const b=e.target.closest('[data-q]');if(!b)return;$('fQty').value=Math.max(1,(parseInt($('fQty').value)||1)+ +b.dataset.q)});
 $('undoBtn').onclick=async()=>{if(!lastAct)return;const a=lastAct;lastAct=null;$('undoBtn').disabled=true;
   const r=a.before?await sb.from('stock_items').update({qty:a.before.qty,serials:a.before.serials,note:a.before.note,name:a.before.name}).eq('id',a.id):await sb.from('stock_items').delete().eq('id',a.id);
@@ -185,7 +187,7 @@ $('mode').onclick=e=>{const b=e.target.closest('button[data-m]');if(!b)return;mo
   $('left').classList.toggle('outm',out);$('scanT').textContent=out?'Scan to take out':'Open camera and scan';$('scanS').textContent=out?'The scanned item is removed from stock':'DataMatrix, GS1-128, EAN, QR';
   $('kbGo').textContent=out?'Take out':'Add';$('autoL').textContent=out?'Take out 1 without asking when scanned':'Add without asking when scanned (known products)';
   $('scanBtn').setAttribute('aria-label',out?'Open camera and scan an item to take out of stock':'Open camera and scan barcode');
-  $('card').hidden=true;pending=null;closeOut();say('')};
+  hideCard();pending=null;closeOut();say('')};
 function outMatches(p){
   let m=stock.filter(x=>(+x.qty||0)>0);
   if(p.serial){const s=m.filter(x=>(x.serials||[]).includes(p.serial));if(s.length)return s}
@@ -206,7 +208,7 @@ function handleOut(text){
   openOut(p,m);return false;
 }
 function openOut(p,m){
-  outP=p;$('card').hidden=true;$('outCard').hidden=false;$('outBg').hidden=false;
+  outP=p;hideCard();$('outCard').hidden=false;$('outBg').hidden=false;
   $('oTitle').textContent='Take out: '+rowLabel(m[0]);
   if(m.length>1){outRow=null;$('oOne').hidden=true;
     $('oPick').innerHTML='<p class="sub" style="margin:0 0 8px">This item is in stock in '+m.length+' places. Which one?</p><div class="pick">'+m.map(x=>'<button type="button" data-id="'+esc(x.id)+'"><span>'+esc(rowInfo(x))+'</span><b>'+esc(x.qty)+'</b><small>'+esc(rowLabel(x))+' · counted '+esc(fmtDate(x.updated_at))+'</small></button>').join('')+'</div>';}
@@ -298,7 +300,7 @@ async function loop(){
 }
 let ac=null;function beep(){try{navigator.vibrate?.(80)}catch(e){}try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=1800;g.gain.value=.15;o.connect(g);g.connect(ac.destination);o.start();o.stop(ac.currentTime+.09)}catch(e){}}
 function unlockAudio(){try{ac=ac||new (window.AudioContext||window.webkitAudioContext)()}catch(e){}}
-$('scanBtn').onclick=()=>{unlockAudio();$('lmode').hidden=mode!=='out';openLive(t=>scanned(t))};
+$('scanBtn').onclick=()=>{unlockAudio();$('lmode').textContent=mode==='out'?'STOCK OUT':'STOCK IN';$('lmode').classList.toggle('in',mode!=='out');$('lmode').hidden=false;openLive(t=>scanned(t))};
 $('liveClose').onclick=closeLive;
 $('photoBtn').onclick=()=>{closeLive();$('cam').value='';$('cam').click()};
 $('cam').onchange=async e=>{const f=e.target.files[0];if(!f)return;alertMsg('');

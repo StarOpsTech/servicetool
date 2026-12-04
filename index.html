@@ -211,6 +211,9 @@ textarea{min-height:90px}
 @media(min-width:761px){.card.out{left:50%;right:auto;bottom:auto;top:50%;transform:translate(-50%,-50%);width:min(460px,92vw);border-radius:20px;border:0;border-top:4px solid var(--g)}}
 .card.out h3{font-size:19px}
 .card.out .row .pri{min-height:54px;font-size:18px}
+.card.inc{border-top-color:var(--ink)}
+.card.inc .fld{grid-template-columns:52px 1fr}
+.lmode.in{background:#faf8f7;color:#1b1716}
 .sheetbg{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:24}
 .lmode{position:absolute;z-index:2;left:50%;top:calc(46px + env(safe-area-inset-top,0px));transform:translateX(-50%);margin:0;background:#d62e23;color:#fff;font-weight:700;font-size:14px;letter-spacing:.06em;padding:6px 14px;border-radius:99px}
 .pick{display:grid;gap:6px;margin-bottom:6px}
@@ -287,7 +290,8 @@ tr.zero td{opacity:.5}
       <form class="kb" id="kbForm" autocomplete="off"><input id="kb" placeholder="Scan with a reader or type the code" aria-label="Barcode reader or code"><button class="pri" type="submit" id="kbGo">Add</button></form>
       <div class="row" style="margin-top:8px"><button type="button" id="manualBtn">No barcode / add manually</button><button type="button" id="undoBtn" disabled>Undo last action</button></div>
       <p class="msg" id="msg" hidden></p>
-      <form class="card" id="card" hidden autocomplete="off">
+      <div class="sheetbg" id="inBg" hidden></div>
+      <form class="card out inc" id="card" hidden autocomplete="off" role="dialog" aria-modal="true" aria-labelledby="cardTitle">
         <h3 id="cardTitle">Scanned item</h3>
         <div class="fld"><span class="ai">Name</span><input id="fName" placeholder="Product name (type it once)"></div>
         <div class="fld"><span class="ai">(01)</span><input id="fGtin" inputmode="numeric" placeholder="GTIN / product code"></div>
