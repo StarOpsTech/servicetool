@@ -31,7 +31,8 @@ async function boot(){
   ['vAuth','vPending','vApp'].forEach(v=>show(v,false));
   if(!session){show('vAuth',true);return}
   me=session.user;
-  const {data:p}=await sb.from('profiles').select('*').eq('id',me.id).maybeSingle();
+  const {data:p,error:pe}=await sb.from('profiles').select('*').eq('id',me.id).maybeSingle();
+  if(pe){show('vAuth',true);sayIn('aMsg','Could not load your profile: '+pe.message,'err');return}
   role=p?.role||'pending';
   if(role==='pending'){show('vPending',true);return}
   $('me').textContent=(p.full_name||me.email)+(role==='admin'?' · admin':'');$('myName').value=p.full_name||'';

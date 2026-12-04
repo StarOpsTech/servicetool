@@ -176,3 +176,9 @@ end $$;
 
 -- Live updates for everyone's screens
 alter publication supabase_realtime add table public.stock_items, public.devices, public.service_records;
+
+-- Newer Supabase projects don't expose new tables to the API roles automatically
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on public.profiles, public.stock_items, public.products,
+  public.devices, public.service_records, public.service_files to authenticated;
+grant execute on function public.add_stock(text,text,text,text,date,text,int,text), public.my_role() to authenticated;
