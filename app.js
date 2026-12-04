@@ -197,7 +197,7 @@ function outMatches(p){
   return m.sort((a,b)=>(a.expiry||'9999').localeCompare(b.expiry||'9999'));
 }
 const rowLabel=x=>(x.name||x.gtin||'Unnamed product');
-function rowInfo(x){return [x.location||'no location',x.lot?'lot '+x.lot:'',x.expiry?'exp. '+fmtDate(x.expiry):''].filter(Boolean).join(' · ')}
+function rowInfo(x){return [x.location||'no location',x.lot?'lot '+x.lot:'',x.expiry?'exp. '+fmtDate(x.expiry):'',x.serials?.length?'serial '+x.serials.join(', '):''].filter(Boolean).join(' · ')}
 function handleOut(text){
   const p=parseCode(text);if(!p.raw){say('The code looks empty.','err');return false}
   const m=outMatches(p);
@@ -206,17 +206,17 @@ function handleOut(text){
   openOut(p,m);return false;
 }
 function openOut(p,m){
-  outP=p;$('card').hidden=true;$('outCard').hidden=false;
+  outP=p;$('card').hidden=true;$('outCard').hidden=false;$('outBg').hidden=false;
   $('oTitle').textContent='Take out: '+rowLabel(m[0]);
   if(m.length>1){outRow=null;$('oOne').hidden=true;
-    $('oPick').innerHTML='<p class="sub" style="margin:0 0 8px">This item is in stock in '+m.length+' places. Which one?</p><div class="pick">'+m.map(x=>'<button type="button" data-id="'+esc(x.id)+'"><span>'+esc(rowInfo(x))+'</span><b>'+esc(x.qty)+'</b><small>'+esc(rowLabel(x))+'</small></button>').join('')+'</div>';}
+    $('oPick').innerHTML='<p class="sub" style="margin:0 0 8px">This item is in stock in '+m.length+' places. Which one?</p><div class="pick">'+m.map(x=>'<button type="button" data-id="'+esc(x.id)+'"><span>'+esc(rowInfo(x))+'</span><b>'+esc(x.qty)+'</b><small>'+esc(rowLabel(x))+' · counted '+esc(fmtDate(x.updated_at))+'</small></button>').join('')+'</div>';}
   else pickOut(m[0]);
-  $('outCard').scrollIntoView({block:'nearest',behavior:'smooth'});
 }
 function pickOut(x){outRow=x;$('oPick').innerHTML='';$('oOne').hidden=false;
   $('oInfo').textContent=rowInfo(x)+' · in stock: '+x.qty+(outP?.serial?' · serial '+outP.serial:'');
-  $('oQty').value=1;$('oQty').max=x.qty;$('oQty').disabled=!!outP?.serial;$('oQty').focus()}
-function closeOut(){$('outCard').hidden=true;outP=null;outRow=null}
+  $('oQty').value=1;$('oQty').max=x.qty;$('oQty').disabled=!!outP?.serial}
+function closeOut(){$('outCard').hidden=true;$('outBg').hidden=true;outP=null;outRow=null}
+$('outBg').onclick=()=>{closeOut();say('')};
 $('oPick').onclick=e=>{const b=e.target.closest('button[data-id]');if(!b)return;const x=stock.find(s=>s.id===b.dataset.id);if(x)pickOut(x)};
 $('outCard').addEventListener('click',e=>{const b=e.target.closest('[data-oq]');if(!b)return;$('oQty').value=Math.min(outRow?.qty||1,Math.max(1,(parseInt($('oQty').value)||1)+ +b.dataset.oq))});
 $('oCancel').onclick=()=>{closeOut();say('')};
@@ -275,7 +275,7 @@ async function openLive(cb){
   $('lmsg').textContent='Hold the barcode inside the frame';scanning=true;loop();
 }
 function alertMsg(t){if(!$('tDev').hidden)sayIn('dMsg',t,'err');else say(t,'err')}
-function closeLive(){scanning=false;if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}$('live').hidden=true}
+function closeLive(){scanning=false;$('lmode').hidden=true;if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}$('live').hidden=true}
 async function loop(){
   const v=$('vid');
   while(scanning){
@@ -298,7 +298,7 @@ async function loop(){
 }
 let ac=null;function beep(){try{navigator.vibrate?.(80)}catch(e){}try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=1800;g.gain.value=.15;o.connect(g);g.connect(ac.destination);o.start();o.stop(ac.currentTime+.09)}catch(e){}}
 function unlockAudio(){try{ac=ac||new (window.AudioContext||window.webkitAudioContext)()}catch(e){}}
-$('scanBtn').onclick=()=>{unlockAudio();openLive(t=>scanned(t))};
+$('scanBtn').onclick=()=>{unlockAudio();$('lmode').hidden=mode!=='out';openLive(t=>scanned(t))};
 $('liveClose').onclick=closeLive;
 $('photoBtn').onclick=()=>{closeLive();$('cam').value='';$('cam').click()};
 $('cam').onchange=async e=>{const f=e.target.files[0];if(!f)return;alertMsg('');
