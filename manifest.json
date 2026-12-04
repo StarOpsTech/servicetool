@@ -1,1 +1,20 @@
-{"name":"Inventory & Service","short_name":"Inventory","start_url":".","display":"standalone","background_color":"#ffffff","theme_color":"#0a7a4a","lang":"en"}
+{
+  "id": "./",
+  "name": "Asteria Inventory & Service",
+  "short_name": "Inventory",
+  "description": "Stock count, device service tracking and protocols for the service team.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#1b1716",
+  "theme_color": "#1b1716",
+  "lang": "en",
+  "categories": ["business", "productivity", "medical"],
+  "icons": [
+    { "src": "brand/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "brand/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "brand/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "brand/apple-icon.png", "sizes": "180x180", "type": "image/png" }
+  ]
+}
