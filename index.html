@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0a7a4a">
+<link rel="manifest" href="manifest.json">
+<title>Inventory & Service</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE work, a counting tool used standing in a storeroom with one hand
+   IDEA a GS1 product label and a scanner viewfinder: fields shown as (01) (17) (10) (21)
+   PICTURE the large viewfinder scan button, then the last read shown as a label card
+   COLOUR pure white ground, near-black ink, pharmacy green lead, amber and red only for expiry
+   TYPE Atkinson Hyperlegible 700 + Atkinson Hyperlegible
+   LAYOUT laptop: scan column left (sticky), count list right; phone: title, scan, card, list */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f1513);--ink:light-dark(#12201a,#e8efec);--mut:light-dark(#5a6b64,#9db0a8);--line:light-dark(#d9e2de,#2a3632);--soft:light-dark(#f2f7f4,#17211d);--g:light-dark(#0a7a4a,#3fc488);--gi:light-dark(#ffffff,#06140d);--amb:light-dark(#a35c00,#f0b45a);--ambs:light-dark(#fff3e0,#2e2210);--red:light-dark(#b3261e,#ff8a80);--reds:light-dark(#fde7e6,#331614)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 "Atkinson Hyperlegible",system-ui,sans-serif;overflow-x:clip;margin:0}
+.wrap{max-width:1240px;margin:0 auto;padding-block:20px 48px;padding-left:max(4vw,16px,env(safe-area-inset-left,0px));padding-right:max(4vw,16px,env(safe-area-inset-right,0px))}
+h1{font-size:clamp(30px,5vw,44px);line-height:1.05;letter-spacing:-.02em;margin:0}
+h2{font-size:20px;margin:0 0 10px}
+.top{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:end;justify-content:space-between;margin-bottom:18px}
+.sub{color:var(--mut);margin:6px 0 0;font-size:15px}
+.stats{display:flex;gap:20px}
+.stat b{display:block;font-size:28px;line-height:1;font-variant-numeric:tabular-nums}
+.stat span{color:var(--mut);font-size:13px}
+.grid{display:grid;gap:24px}
+@media(min-width:900px){.grid{grid-template-columns:minmax(0,400px) minmax(0,1fr)}.left{position:sticky;top:12px;align-self:start}}
+.loc{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin-bottom:12px}
+.loc input{flex:1 1 200px}
+.loc label{font-weight:700;white-space:nowrap}
+input,textarea,select{font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1.5px solid var(--line);border-radius:10px;padding:10px 12px;width:100%}
+input:focus,textarea:focus{outline:2px solid var(--g);outline-offset:1px;border-color:var(--g)}
+button{font:inherit;font-weight:700;border-radius:10px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);padding:10px 14px;min-height:44px;cursor:pointer}
+button:hover{border-color:var(--g)}
+button:active{transform:translateY(1px)}
+.pri{background:var(--g);border-color:var(--g);color:var(--gi)}
+.scan{position:relative;display:grid;place-items:center;width:100%;aspect-ratio:16/10;max-height:240px;border:0;border-radius:16px;background:var(--g);color:var(--gi);font-size:22px;overflow:hidden}
+.scan svg{position:absolute;inset:0;width:100%;height:100%}
+.scan .t{position:relative;text-align:center;line-height:1.25}
+.scan .t small{display:block;font-weight:400;font-size:14px;opacity:.85;margin-top:4px}
+.scan .beam{position:absolute;left:14%;right:14%;height:2px;background:var(--gi);opacity:.7;top:50%;animation:beam 2.4s ease-in-out infinite alternate}
+@keyframes beam{from{top:22%}to{top:78%}}
+@media(prefers-reduced-motion:reduce){.scan .beam{animation:none}}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+.row>*{flex:1 1 auto}
+.kb{display:flex;gap:8px;margin-top:10px}
+.kb input{flex:1}
+.msg{margin:10px 0 0;padding:10px 12px;border-radius:10px;background:var(--soft);font-size:15px}
+.msg.err{background:var(--reds);color:var(--red)}
+.msg.warn{background:var(--ambs);color:var(--amb)}
+.msg[hidden]{display:none}
+.card{margin-top:14px;border:2px solid var(--ink);border-radius:14px;padding:14px;background:var(--bg)}
+.card h3{margin:0 0 10px;font-size:18px}
+.fld{display:grid;grid-template-columns:52px 1fr;gap:8px;align-items:center;margin-bottom:8px}
+.fld .ai{font-family:ui-monospace,Menlo,monospace;font-size:14px;color:var(--mut);text-align:right}
+.qty{display:flex;align-items:center;gap:8px}
+.qty input{width:90px;text-align:center;font-size:20px;font-weight:700}
+.qty button{width:48px;font-size:22px;padding:0}
+.ph{display:flex;gap:10px;align-items:center;margin:8px 0}
+.ph img{width:64px;height:64px;object-fit:cover;border-radius:8px;border:1px solid var(--line)}
+.chk{display:flex;gap:8px;align-items:center;font-size:15px;margin-top:10px}
+.chk input{width:20px;height:20px}
+.tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
+.tools input{flex:1 1 200px}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th{text-align:left;font-size:13px;color:var(--mut);font-weight:700;border-bottom:2px solid var(--ink);padding:6px 8px}
+td{border-bottom:1px solid var(--line);padding:8px;vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;font-weight:700;font-size:18px}
+.nm{font-weight:700}
+.code{font-family:ui-monospace,Menlo,monospace;font-size:13px;color:var(--mut);overflow-wrap:anywhere}
+.exp{white-space:nowrap;padding:2px 8px;border-radius:99px;font-size:13px;font-weight:700;display:inline-block}
+.exp.bad{background:var(--reds);color:var(--red)}
+.exp.soon{background:var(--ambs);color:var(--amb)}
+.exp.ok{background:var(--soft)}
+.thumb{width:40px;height:40px;object-fit:cover;border-radius:6px;vertical-align:middle;margin-right:6px}
+.act{display:flex;gap:4px}
+.act button{min-height:36px;padding:4px 10px;font-size:14px}
+.empty{padding:28px 16px;border:1.5px dashed var(--line);border-radius:14px;text-align:center;color:var(--mut)}
+details{margin-top:28px;border-top:2px solid var(--ink);padding-top:12px}
+summary{font-weight:700;font-size:18px;cursor:pointer}
+.guide{display:grid;gap:20px;margin-top:12px}
+@media(min-width:760px){.guide{grid-template-columns:1fr 1fr}}
+.guide ol{padding-left:22px;margin:6px 0}
+.guide li{margin-bottom:6px}
+.live{position:fixed;inset:0;background:#000;z-index:8;display:grid}
+.live video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.vf{position:absolute;left:50%;top:42%;width:min(72vw,320px);aspect-ratio:1;transform:translate(-50%,-50%);border:3px solid #fff;border-radius:18px;box-shadow:0 0 0 100vmax rgba(0,0,0,.45)}
+.vf i{position:absolute;left:8%;right:8%;height:2px;background:#3fc488;top:50%;animation:beam 1.8s ease-in-out infinite alternate}
+.vf.hit{border-color:#3fc488}
+.lmsg{position:absolute;left:16px;right:16px;top:calc(42% + min(36vw,160px) + 16px);text-align:center;color:#fff;font-weight:700;margin:0;text-shadow:0 1px 3px #000}
+.lbar{position:absolute;left:0;right:0;bottom:0;display:flex;gap:10px;justify-content:center;padding:16px 16px calc(16px + env(safe-area-inset-bottom,0px))}
+.lbar button{flex:1;max-width:160px}
+.dlg{position:fixed;inset:0;background:rgba(0,0,0,.45);display:grid;place-items:center;padding:16px;z-index:9}
+.dlg>div{background:var(--bg);border-radius:14px;padding:18px;max-width:380px;width:100%}
+@media(max-width:600px){table{font-size:14px}th,td{padding:6px 4px}.stack thead{display:none}.stack tr{display:grid;grid-template-columns:1fr auto;gap:2px 10px;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{border:0;padding:2px 0}.stack td.full{grid-column:1/-1}}
+</style>
+<style>
+.bar{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:2px solid var(--ink);padding-top:env(safe-area-inset-top,0px)}
+.bar .in{max-width:1240px;margin:0 auto;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;padding:10px max(4vw,16px)}
+.brand{font-weight:700;font-size:20px}
+.tabs{display:flex;gap:4px;flex-wrap:wrap}
+.tabs button{border:0;background:none;border-radius:8px;padding:8px 12px;min-height:40px}
+.tabs button.on{background:var(--g);color:var(--gi)}
+.who{color:var(--mut);font-size:14px;display:flex;gap:8px;align-items:center}
+.who button{min-height:34px;padding:4px 10px;font-size:14px}
+.auth{max-width:420px;margin:8vh auto 0;display:grid;gap:12px}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chips button{min-height:36px;padding:4px 12px;font-size:14px;border-radius:99px}
+.chips button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.dev{display:grid;grid-template-columns:1fr auto;gap:2px 12px;padding:12px 4px;border-bottom:1px solid var(--line);cursor:pointer}
+.dev:hover{background:var(--soft)}
+.dev .meta{color:var(--mut);font-size:14px}
+.form2{display:grid;gap:10px}
+@media(min-width:700px){.form2{grid-template-columns:1fr 1fr}}
+.form2 label{display:grid;gap:4px;font-size:14px;font-weight:700}
+.form2 .wide{grid-column:1/-1}
+.hist{margin-top:20px}
+.rec{border:1.5px solid var(--line);border-radius:12px;padding:12px;margin-bottom:10px}
+.rec .h{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-weight:700}
+.rec .files{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.rec .files button{min-height:34px;font-size:13px;padding:4px 10px}
+.panel{border:2px solid var(--ink);border-radius:14px;padding:16px;margin-top:14px}
+.badge{font-size:12px;padding:2px 8px;border-radius:99px;background:var(--soft);font-weight:700}
+.sect{margin-top:24px}
+textarea{min-height:90px}
+@media(max-width:600px){.bar{position:static}.brand{display:none}.bar .in{padding-block:8px}.tabs{width:100%;flex-wrap:nowrap;overflow-x:auto}.tabs button{white-space:nowrap;padding:8px 10px;font-size:15px}.who{width:100%;justify-content:space-between;font-size:13px}}
+</style>
+</head>
+<body>
+<div id="vSetup" class="wrap" hidden><h1>Setup pending</h1><p class="sub">The database address has not been set yet (config.js).</p></div>
+
+<div id="vAuth" class="wrap" hidden>
+  <form class="auth" id="authForm" autocomplete="on">
+    <h1>Inventory & Service</h1>
+    <p class="sub" id="authSub">Team sign-in</p>
+    <input id="aName" placeholder="Full name (first sign-up only)" autocomplete="name" hidden>
+    <input id="aMail" type="email" placeholder="Email" autocomplete="email" required>
+    <input id="aPass" type="password" placeholder="Password (at least 8 characters)" autocomplete="current-password" minlength="8" required>
+    <button class="pri" type="submit" id="aGo">Sign in</button>
+    <button type="button" id="aSwitch">No account yet? Sign up</button>
+    <p class="msg" id="aMsg" hidden></p>
+  </form>
+</div>
+
+<div id="vPending" class="wrap" hidden>
+  <div class="auth"><h1>Waiting for approval</h1><p>Your account was created. You can use the app once an admin approves it. Reload this page after approval.</p><button type="button" id="pReload" class="pri">Reload</button><button type="button" class="logout">Sign out</button></div>
+</div>
+
+<div id="vApp" hidden>
+  <div class="bar"><div class="in">
+    <span class="brand">Inventory & Service</span>
+    <nav class="tabs" id="tabs">
+      <button type="button" data-t="stock" class="on">Stock count</button>
+      <button type="button" data-t="dev">Devices & service</button>
+      <button type="button" data-t="set">Team & backup</button>
+    </nav>
+    <span class="who"><span id="me"></span><button type="button" class="logout">Sign out</button></span>
+  </div></div>
+
+  <!-- ================= STOCK ================= -->
+  <div class="wrap" id="tStock">
+  <div class="top">
+    <div><h1>Stock count</h1><p class="sub">One shared list for the whole team. Changes show up for everyone instantly.</p></div>
+    <div class="stats">
+      <div class="stat"><b id="sRows">0</b><span>items</span></div>
+      <div class="stat"><b id="sQty">0</b><span>total units</span></div>
+      <div class="stat"><b id="sExp">0</b><span>expired / within 6 months</span></div>
+    </div>
+  </div>
+  <div class="grid">
+    <section class="left">
+      <div class="loc"><label for="loc">Location / shelf</label><input id="loc" list="locs" placeholder="e.g. A-3 top shelf" autocomplete="off"><datalist id="locs"></datalist></div>
+      <button class="scan" id="scanBtn" type="button" aria-label="Open camera and scan barcode">
+        <svg viewBox="0 0 400 250" preserveAspectRatio="none" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" opacity=".9"><path d="M40 70V40h44M316 40h44v30M360 180v30h-44M84 210H40v-30"/></g></svg>
+        <div class="beam"></div>
+        <div class="t">Open camera and scan<small>DataMatrix, GS1-128, EAN, QR</small></div>
+      </button>
+      <form class="kb" id="kbForm" autocomplete="off"><input id="kb" placeholder="Scan with a reader or type the code" aria-label="Barcode reader or code"><button class="pri" type="submit">Add</button></form>
+      <div class="row" style="margin-top:8px"><button type="button" id="manualBtn">No barcode / add manually</button><button type="button" id="undoBtn" disabled>Undo last action</button></div>
+      <p class="msg" id="msg" hidden></p>
+      <form class="card" id="card" hidden autocomplete="off">
+        <h3 id="cardTitle">Scanned item</h3>
+        <div class="fld"><span class="ai">Name</span><input id="fName" placeholder="Product name (type it once)"></div>
+        <div class="fld"><span class="ai">(01)</span><input id="fGtin" inputmode="numeric" placeholder="GTIN / product code"></div>
+        <div class="fld"><span class="ai">(10)</span><input id="fLot" placeholder="Lot / batch no"></div>
+        <div class="fld"><span class="ai">(17)</span><input id="fExp" type="date" aria-label="Expiry date"></div>
+        <div class="fld"><span class="ai">(21)</span><input id="fSer" placeholder="Serial no (if any)"></div>
+        <div class="fld"><span class="ai">Qty</span><div class="qty"><button type="button" data-q="-1" aria-label="Decrease">−</button><input id="fQty" type="number" min="1" value="1" inputmode="numeric"><button type="button" data-q="1" aria-label="Increase">+</button></div></div>
+        <div class="fld"><span class="ai">Note</span><input id="fNote" placeholder="e.g. box damaged, opened"></div>
+        <p class="code" id="fRaw"></p>
+        <div class="row"><button class="pri" type="submit">Add to count</button><button type="button" id="cancelBtn">Cancel</button></div>
+      </form>
+      <label class="chk"><input type="checkbox" id="auto"> Add without asking when scanned (known products)</label>
+    </section>
+    <section>
+      <div class="tools">
+        <input id="q" type="search" placeholder="Search: name, GTIN, lot, location, person" aria-label="Search the list">
+        <button type="button" id="csvBtn" class="pri">Export to Excel</button>
+        <button type="button" id="sumBtn">Product totals</button>
+      </div>
+      <div id="list"></div>
+    </section>
+  </div>
+  </div>
+
+  <!-- ================= DEVICES ================= -->
+  <div class="wrap" id="tDev" hidden>
+    <div id="devList">
+      <div class="top">
+        <div><h1>Devices & service</h1><p class="sub">Serviced devices, their history and protocols.</p></div>
+        <div class="stats">
+          <div class="stat"><b id="dAll">0</b><span>devices</span></div>
+          <div class="stat"><b id="dSoon">0</b><span>service due in 30 days</span></div>
+          <div class="stat"><b id="dLate">0</b><span>service overdue</span></div>
+        </div>
+      </div>
+      <div class="row" style="margin-bottom:12px">
+        <button class="pri" type="button" id="devScan">Scan device barcode</button>
+        <button type="button" id="devNew">Add new device</button>
+      </div>
+      <div class="tools">
+        <input id="dq" type="search" placeholder="Search: device, serial, customer, room" aria-label="Search devices">
+        <div class="chips" id="dChips"><button type="button" data-f="all" class="on">All</button><button type="button" data-f="soon">Due in 30 days</button><button type="button" data-f="late">Overdue</button><button type="button" data-f="repair">Faulty</button></div>
+      </div>
+      <p class="msg" id="dMsg" hidden></p>
+      <div id="dList"></div>
+    </div>
+
+    <div id="devDetail" hidden>
+      <button type="button" id="devBack">‹ Device list</button>
+      <h1 id="ddTitle" style="margin-top:14px">Device</h1>
+      <p class="sub" id="ddSub"></p>
+      <form class="panel form2" id="devForm" autocomplete="off">
+        <label>Device / model *<input id="dName" required></label>
+        <label>Manufacturer<input id="dMan"></label>
+        <label>Serial no<input id="dSer"></label>
+        <label>GTIN / product code<input id="dGtin" inputmode="numeric"></label>
+        <label>Customer / site<input id="dSite" list="sites"></label>
+        <label>Department / room<input id="dRoom"></label>
+        <label>Installed on<input id="dInst" type="date"></label>
+        <label>Service interval (months)<input id="dInt" type="number" min="1" inputmode="numeric" placeholder="e.g. 12"></label>
+        <label>Next service<input id="dNext" type="date"></label>
+        <label>Status<select id="dStat"><option value="active">In service</option><option value="in_repair">Faulty / in repair</option><option value="retired">Retired</option></select></label>
+        <label class="wide">Note<input id="dNote"></label>
+        <div class="row wide"><button class="pri" type="submit" id="dSave">Save device</button><button type="button" id="dDel" hidden>Delete device</button></div>
+      </form>
+      <datalist id="sites"></datalist>
+
+      <div class="hist" id="histBox" hidden>
+        <div class="row" style="align-items:center"><h2 style="margin:0;flex:1">Service history</h2><button class="pri" type="button" id="recNew" style="flex:0 0 auto">Add service record</button></div>
+        <form class="panel form2" id="recForm" hidden autocomplete="off">
+          <label>Date<input id="rDate" type="date" required></label>
+          <label>Work type<select id="rKind"><option value="maintenance">Scheduled maintenance</option><option value="repair">Fault / repair</option><option value="calibration">Calibration</option><option value="inspection">Safety inspection (STK)</option><option value="installation">Installation</option></select></label>
+          <label>Result<select id="rRes"><option value="ok">Passed, fit for use</option><option value="limited">Limited use</option><option value="failed">Not fit for use</option></select></label>
+          <label>Next service<input id="rNext" type="date"></label>
+          <label class="wide">Work done<textarea id="rSum" placeholder="Replaced parts, measurements, notes"></textarea></label>
+          <div class="wide"><b style="font-size:14px">Protocol / documents</b>
+            <div class="row" style="margin-top:6px"><button type="button" id="rCam">Photograph the protocol</button><button type="button" id="rPick">Choose PDF or file</button></div>
+            <input type="file" id="rCamIn" accept="image/*" capture="environment" hidden>
+            <input type="file" id="rPickIn" accept="application/pdf,image/*,.doc,.docx,.xls,.xlsx" multiple hidden>
+            <div class="files chips" id="rFiles" style="margin-top:8px"></div>
+          </div>
+          <div class="row wide"><button class="pri" type="submit" id="rSave">Save service record</button><button type="button" id="rCancel">Cancel</button></div>
+        </form>
+        <div id="recList" style="margin-top:12px"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= TEAM & BACKUP ================= -->
+  <div class="wrap" id="tSet" hidden>
+    <h1>Team & backup</h1>
+    <div class="sect" id="teamBox" hidden>
+      <h2>Team</h2>
+      <p class="sub">New sign-ups appear here as "Pending". Technicians count stock and add service records and protocols. Admins can also delete and manage the team.</p>
+      <div class="scroll"><table><thead><tr><th>Name</th><th>Role</th></tr></thead><tbody id="team"></tbody></table></div>
+    </div>
+    <div class="sect">
+      <h2>Export and backup</h2>
+      <p class="sub">The free plan has no automatic backups. Download a "Full backup" once a month and keep it somewhere safe.</p>
+      <div class="row" style="margin-top:10px">
+        <button type="button" id="xDev">Device list (Excel)</button>
+        <button type="button" id="xRec">Service records (Excel)</button>
+        <button type="button" id="xAll" class="pri">Download full backup</button>
+      </div>
+      <p class="msg" id="xMsg" hidden></p>
+    </div>
+    <div class="sect">
+      <h2>Your name</h2>
+      <form class="kb" id="nameForm"><input id="myName" placeholder="Full name"><button type="submit">Save</button></form>
+    </div>
+  </div>
+</div>
+
+<input type="file" id="cam" accept="image/*" hidden>
+<div class="live" id="live" hidden>
+  <video id="vid" playsinline muted></video>
+  <div class="vf"><i></i></div>
+  <p class="lmsg" id="lmsg">Hold the barcode inside the frame</p>
+  <div class="lbar"><button type="button" id="torch" hidden>Torch</button><button type="button" id="photoBtn">Choose photo</button><button type="button" class="pri" id="liveClose">Close</button></div>
+</div>
+<div class="dlg" id="dlg" hidden><div><p id="dlgText"></p><div class="row"><button class="pri" id="dlgYes" type="button">Yes, delete</button><button id="dlgNo" type="button">Cancel</button></div></div></div>
+
+<script src="config.js"></script>
+<script src="supabase.js"></script>
+<script src="zxing.min.js" async></script>
+<script src="app.js"></script>
+</body>
+</html>
