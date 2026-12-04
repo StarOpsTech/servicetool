@@ -4,16 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#1b1716">
-<meta name="description" content="Asteria Inventory & Service: stock count, device service tracking and protocols for the service team.">
+<meta name="description" content="Asteria Service Tool: stock count, device service tracking and protocols for the service team.">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Inventory">
+<meta name="apple-mobile-web-app-title" content="Service Tool">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="brand/icon.png" sizes="32x32">
 <link rel="icon" href="brand/icon-192.png" sizes="192x192">
 <link rel="apple-touch-icon" href="brand/apple-icon.png">
-<title>Asteria Inventory & Service</title>
+<title>Asteria Service Tool</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -238,7 +238,7 @@ tr.zero td{opacity:.5}
 <div id="vAuth" class="authpage" hidden>
   <form class="auth authcard" id="authForm" autocomplete="on">
     <div class="authlogo"><img class="lt" src="brand/asteria-logo-dark-text.svg" alt="asteria"><img class="dk" src="brand/asteria-logo-light-text.svg" alt=""></div>
-    <h1>Inventory & Service</h1>
+    <h1>Service Tool</h1>
     <p class="sub" id="authSub">Team sign-in</p>
     <input id="aName" placeholder="Full name (first sign-up only)" autocomplete="name" hidden>
     <input id="aMail" type="email" placeholder="Email" autocomplete="email" required>
@@ -256,7 +256,7 @@ tr.zero td{opacity:.5}
 
 <div id="vApp" hidden>
   <div class="bar"><div class="in">
-    <span class="brand"><img src="brand/asteria-logo-light-text.svg" alt="asteria"><span>Inventory & Service</span></span>
+    <span class="brand"><img src="brand/asteria-logo-light-text.svg" alt="asteria"><span>Service Tool</span></span>
     <nav class="tabs" id="tabs" aria-label="Sections">
       <button type="button" data-t="stock" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2M8 8v8M11 8v8M14 8v8M17 8v8"/></svg><span class="l">Stock count</span><span class="s">Stock</span></button>
       <button type="button" data-t="dev"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18v3h3l6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/></svg><span class="l">Devices & service</span><span class="s">Devices</span></button>
@@ -424,7 +424,7 @@ tr.zero td{opacity:.5}
   <p class="lmsg" id="lmsg">Hold the barcode inside the frame</p>
   <div class="lbar"><button type="button" id="torch" hidden>Torch</button><button type="button" id="photoBtn">Choose photo</button><button type="button" class="pri" id="liveClose">Close</button></div>
 </div>
-<div class="inst" id="inst" hidden><img src="brand/icon-192.png" alt=""><p><b>Install the app</b><span id="instTxt">Add Inventory to your home screen for full-screen use.</span></p><button type="button" class="pri" id="instGo">Install</button><button type="button" class="x" id="instX" aria-label="Dismiss">×</button></div>
+<div class="inst" id="inst" hidden><img src="brand/icon-192.png" alt=""><p><b>Install the app</b><span id="instTxt">Add Service Tool to your home screen for full-screen use.</span></p><button type="button" class="pri" id="instGo">Install</button><button type="button" class="x" id="instX" aria-label="Dismiss">×</button></div>
 <div class="dlg" id="dlg" hidden><div><p id="dlgText"></p><div class="row"><button class="pri" id="dlgYes" type="button">Yes, delete</button><button id="dlgNo" type="button">Cancel</button></div></div></div>
 
 <script src="config.js"></script>

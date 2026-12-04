@@ -1,7 +1,7 @@
 {
   "id": "./",
-  "name": "Asteria Inventory & Service",
-  "short_name": "Inventory",
+  "name": "Asteria Service Tool",
+  "short_name": "Service Tool",
   "description": "Stock count, device service tracking and protocols for the service team.",
   "start_url": "./",
   "scope": "./",

@@ -1,4 +1,4 @@
-# Inventory & Service
+# Service Tool
 
 Phone-first web app for a service team:
 
