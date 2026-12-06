@@ -1,7 +1,7 @@
 // Service worker: makes the app installable and lets the shell open offline.
 // Never touches Supabase (other origin) or non-GET requests: data and uploads always go to the network.
-const CACHE = "servicetool-v1";
-const SHELL = ["./", "index.html", "app.js", "pwa.js", "config.js", "supabase.js", "zxing.min.js", "manifest.json",
+const CACHE = "servicetool-v2";
+const SHELL = ["./", "index.html", "app.js", "sheet.js", "pwa.js", "config.js", "supabase.js", "zxing.min.js", "manifest.json",
   "brand/icon-192.png", "brand/icon-512.png", "brand/apple-icon.png", "brand/icon.png",
   "brand/asteria-logo-light-text.svg", "brand/asteria-logo-dark-text.svg"];
 
