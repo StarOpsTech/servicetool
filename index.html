@@ -228,6 +228,51 @@ tr.zero td{opacity:.5}
 .inst p b{display:block;font-size:15px}
 .inst button{min-height:38px;padding:6px 12px;font-size:14px}
 .inst .x{background:transparent;color:#cfc6c2;border:0;padding:6px 8px;font-size:20px;line-height:1}
+/* list import */
+.imp{position:fixed;inset:0;z-index:28;background:rgba(0,0,0,.5);display:grid;place-items:center;padding:16px}
+.impbox{background:var(--bg);border-radius:20px;width:min(1000px,100%);max-height:calc(100dvh - 32px);overflow:auto;padding:20px 22px 0;box-shadow:0 20px 50px rgba(0,0,0,.35)}
+@media(max-width:760px){.imp{padding:0}.impbox{border-radius:0;width:100%;height:100dvh;max-height:100dvh;padding:calc(14px + env(safe-area-inset-top,0px)) 16px 0}}
+.imphead{display:flex;align-items:center;gap:10px;justify-content:space-between}
+.imphead h2{margin:0;font-size:20px}
+.imphead .x{min-height:40px;width:40px;padding:0;font-size:22px;line-height:1;border-radius:99px}
+.steps{display:flex;gap:6px;list-style:none;padding:0;margin:14px 0 18px}
+.steps li{flex:1;font-size:13px;color:var(--mut);border-top:3px solid var(--line);padding-top:6px}
+.steps li.on{color:var(--ink);border-color:var(--g);font-weight:600}
+.steps li.done{border-color:var(--ink)}
+.drop{display:grid;place-items:center;gap:6px;border:2px dashed var(--line);border-radius:16px;padding:36px 16px;text-align:center;cursor:pointer;background:var(--sf)}
+.drop:hover,.drop.over{border-color:var(--g);background:var(--gs)}
+.drop b{font-size:18px}.drop span{color:var(--mut);font-size:14px}
+.drop svg{width:36px;height:36px;color:var(--g)}
+.drop input{position:absolute;width:1px;height:1px;opacity:0}
+.drop:focus-within{outline:2px solid var(--g);outline-offset:2px}
+.impopts{display:grid;gap:10px;margin-bottom:14px}
+@media(min-width:700px){.impopts{grid-template-columns:1fr 1fr}}
+.impopts label{display:grid;gap:4px;font-size:13px;font-weight:600;color:var(--mut)}
+.impopts select,.impopts input{color:var(--ink);font-weight:400}
+.map{display:grid;gap:8px}
+.map .m{display:grid;grid-template-columns:minmax(130px,1fr) minmax(150px,1.2fr) minmax(0,1.4fr);gap:6px 12px;align-items:center;background:var(--sf);border:1px solid var(--line);border-radius:12px;padding:8px 12px}
+.map .m label{display:grid;line-height:1.25}
+.map .m label small{color:var(--mut);font-size:12px;font-weight:500}
+.map .m select{padding:8px 10px}
+.map .m.auto select{border-color:var(--ok);background:var(--oks)}
+.map .m.set select{border-color:var(--ink)}
+@media(max-width:600px){.map .m{grid-template-columns:1fr 1.3fr}.map .m .smp{grid-column:1/-1}}
+.smp{font-family:ui-monospace,Menlo,monospace;font-size:13px;color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.imprest{margin:12px 0 0;font-size:14px;color:var(--mut);display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.impfoot{position:sticky;bottom:0;background:var(--bg);padding:12px 0 calc(16px + env(safe-area-inset-bottom,0px));margin-top:16px;border-top:1px solid var(--line);display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
+.impfoot .sp{flex:1}
+.st{white-space:nowrap;padding:2px 8px;border-radius:99px;font-size:12px;font-weight:600;display:inline-block;background:var(--soft)}
+.st.new{background:var(--oks);color:var(--ok)}.st.upd{background:var(--ambs);color:var(--amb)}.st.err{background:var(--reds);color:var(--red)}
+#impSum{margin-bottom:12px}#impSum b{margin-left:4px}
+#impPrev{background:var(--sf);border:1px solid var(--line);border-radius:var(--r);overflow:auto;max-height:52dvh}
+#impPrev th{position:sticky;top:0}
+#impPrev tr.mrow td{padding-top:0;font-size:13px;color:var(--mut);border-top:0}
+#impPrev tr.mrow td.e{color:var(--red)}
+#impPrev tr:has(+ tr.mrow) td{border-bottom:0}
+@media(max-width:600px){#impPrev .stack tr.mrow{display:block;padding:0 12px 12px;text-align:left}#impPrev .stack tr.mrow td:first-child{display:none}#impPrev .stack tr:has(+ tr.mrow){border-bottom:0}.impfoot button{flex:1 1 auto}.impfoot .sp{display:none}}
+.dextra{background:var(--soft);border-radius:12px;padding:10px 12px;font-size:14px}
+.dextra dl{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;margin:6px 0 0}
+.dextra dt{color:var(--mut)}.dextra dd{margin:0;overflow-wrap:anywhere}
 @media(max-width:760px){#vApp:not([hidden]) ~ .inst{bottom:calc(var(--nav) + 12px + env(safe-area-inset-bottom,0px))}}
 @media(display-mode:standalone){.inst{display:none!important}}
 </style>
@@ -320,6 +365,7 @@ tr.zero td{opacity:.5}
         <input id="q" type="search" placeholder="Search: name, GTIN, lot, location, person" aria-label="Search the list">
         <button type="button" id="csvBtn" class="pri">Export to Excel</button>
         <button type="button" id="sumBtn">Product totals</button>
+        <button type="button" id="impStock" hidden>Import list</button>
       </div>
       <div id="list"></div>
     </section>
@@ -340,6 +386,7 @@ tr.zero td{opacity:.5}
       <div class="row" style="margin-bottom:12px">
         <button class="pri" type="button" id="devScan">Scan device barcode</button>
         <button type="button" id="devNew">Add new device</button>
+        <button type="button" id="impDev" hidden>Import list (Excel / CSV)</button>
       </div>
       <div class="tools">
         <input id="dq" type="search" placeholder="Search: device, serial, customer, room" aria-label="Search devices">
@@ -365,6 +412,7 @@ tr.zero td{opacity:.5}
         <label>Next service<input id="dNext" type="date"></label>
         <label>Status<select id="dStat"><option value="active">In service</option><option value="in_repair">Faulty / in repair</option><option value="retired">Retired</option></select></label>
         <label class="wide">Note<input id="dNote"></label>
+        <div class="wide dextra" id="dExtra" hidden></div>
         <div class="row wide"><button class="pri" type="submit" id="dSave">Save device</button><button type="button" id="dDel" hidden>Delete device</button></div>
       </form>
       <datalist id="sites"></datalist>
@@ -408,6 +456,11 @@ tr.zero td{opacity:.5}
       </div>
       <p class="msg" id="xMsg" hidden></p>
     </div>
+    <div class="sect" id="impBox" hidden>
+      <h2>Imported lists</h2>
+      <p class="sub">Customer lists imported from Excel or CSV. "Undo" removes the rows an import created and restores rows it changed.</p>
+      <div id="impHist"></div>
+    </div>
     <div class="sect">
       <h2>Your name</h2>
       <form class="kb" id="nameForm"><input id="myName" placeholder="Full name"><button type="submit">Save</button></form>
@@ -425,11 +478,52 @@ tr.zero td{opacity:.5}
   <div class="lbar"><button type="button" id="torch" hidden>Torch</button><button type="button" id="photoBtn">Choose photo</button><button type="button" class="pri" id="liveClose">Close</button></div>
 </div>
 <div class="inst" id="inst" hidden><img src="brand/icon-192.png" alt=""><p><b>Install the app</b><span id="instTxt">Add Service Tool to your home screen for full-screen use.</span></p><button type="button" class="pri" id="instGo">Install</button><button type="button" class="x" id="instX" aria-label="Dismiss">×</button></div>
+<div class="imp" id="imp" hidden role="dialog" aria-modal="true" aria-labelledby="impTitle"><div class="impbox" id="impBox2">
+  <div class="imphead"><h2 id="impTitle">Import list</h2><button type="button" class="x" id="impX" aria-label="Close">×</button></div>
+  <ol class="steps" id="impSteps"><li>1 · File</li><li>2 · Columns</li><li>3 · Check</li><li>4 · Done</li></ol>
+  <section id="impS1">
+    <p class="sub" style="margin:0 0 14px">Upload the list the customer already has, as Excel (.xlsx) or CSV. You assign their columns to ours and check every row; then we save our own clean copy and keep working with it. Their file is not changed.</p>
+    <label class="drop" id="impDrop"><input type="file" id="impFile" accept=".xlsx,.xlsm,.csv,.tsv,.txt,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M12 18v-6M9 15l3-3 3 3"/></svg><b>Choose file</b><span>or drop it here · Excel (.xlsx) or CSV</span></label>
+    <p class="msg" id="impMsg" hidden></p>
+    <div class="panel"><b>No list yet, or want a clean start?</b><p class="sub" id="impTplHelp" style="margin:4px 0 10px"></p><div class="row"><button type="button" id="impTplX">Download template (Excel)</button><button type="button" id="impTplC">Template (CSV)</button></div></div>
+    <div class="impfoot"><button type="button" id="impBack1">Cancel</button></div>
+  </section>
+  <section id="impS2" hidden>
+    <p class="code" id="impFileInfo" style="margin:0 0 10px"></p>
+    <div class="impopts">
+      <label id="impSheetL">Worksheet<select id="impSheet"></select></label>
+      <label>Column titles are in<select id="impHdr"></select></label>
+      <label><span id="impDefL">Default</span><input id="impDef" placeholder="optional"></label>
+    </div>
+    <h2 style="font-size:16px">Which column holds what?</h2>
+    <p class="sub" style="margin:-6px 0 10px">Green = recognised automatically. Check them and change where needed; the app remembers your choice for the next file.</p>
+    <div class="map" id="impMap"></div>
+    <div class="imprest" id="impRest"></div>
+    <label class="chk" id="impExtraL"><input type="checkbox" id="impExtra" checked> Keep the other columns as extra info (searchable, shown on the item)</label>
+    <p class="msg" id="impMsg2" hidden></p>
+    <div class="impfoot"><button type="button" id="impBack2">‹ Other file</button><span class="sp"></span><button type="button" class="pri" id="impNext">Check rows ›</button></div>
+  </section>
+  <section id="impS3" hidden>
+    <div class="impopts">
+      <label>Rows that are already in our list<select id="impExist"><option value="update">Update them with the values from the file</option><option value="skip">Leave them as they are</option></select></label>
+      <label id="impQtyL">Quantities of existing rows<select id="impQty"><option value="set">Set to the quantity in the file</option><option value="add">Add the file's quantity to ours</option></select></label>
+    </div>
+    <div class="chips" id="impSum"></div>
+    <div id="impPrev"></div>
+    <p class="msg" id="impMsg3" hidden></p>
+    <div class="impfoot"><button type="button" id="impBack3">‹ Columns</button><button type="button" id="impErrDl" hidden>Download problem rows</button><span class="sp"></span><button type="button" class="pri" id="impGo">Import</button></div>
+  </section>
+  <section id="impS4" hidden>
+    <div class="panel" id="impDone"></div>
+    <div class="impfoot"><button type="button" id="impUndo">Undo this import</button><span class="sp"></span><button type="button" class="pri" id="impClose">Show the list</button></div>
+  </section>
+</div></div>
 <div class="dlg" id="dlg" hidden><div><p id="dlgText"></p><div class="row"><button class="pri" id="dlgYes" type="button">Yes, delete</button><button id="dlgNo" type="button">Cancel</button></div></div></div>
 
 <script src="config.js"></script>
 <script src="supabase.js"></script>
 <script src="zxing.min.js" async></script>
+<script src="sheet.js"></script>
 <script src="app.js"></script>
 <script src="pwa.js"></script>
 </body>

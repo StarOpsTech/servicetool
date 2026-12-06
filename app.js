@@ -36,8 +36,8 @@ async function boot(){
   role=p?.role||'pending';
   if(role==='pending'){show('vPending',true);return}
   $('me').textContent=(p.full_name||me.email)+(role==='admin'?' · admin':'');$('myName').value=p.full_name||'';
-  show('vApp',true);show('teamBox',role==='admin');
-  await Promise.all([loadPeople(),loadStock(),loadProducts(),loadDevices()]);
+  show('vApp',true);show('teamBox',role==='admin');show('impBox',role==='admin');show('impStock',role==='admin');show('impDev',role==='admin');
+  await Promise.all([loadPeople(),loadStock(),loadProducts(),loadDevices()]);loadImports();
   live();
 }
 async function loadPeople(){const {data}=await sb.from('profiles').select('id,full_name,role').order('full_name');people={};(data||[]).forEach(p=>people[p.id]=p);renderTeam()}
@@ -121,8 +121,9 @@ function thumb(img){const c=document.createElement('canvas'),k=Math.min(1,320/Ma
 
 
 /* ================= STOCK ================= */
-async function loadStock(){const {data,error}=await sb.from('stock_items').select('*').order('location').limit(10000);if(error){say('Could not load the list: '+error.message,'err');return}stock=data;renderStock()}
-async function loadProducts(){const {data}=await sb.from('products').select('*').limit(10000);products={};(data||[]).forEach(p=>products[p.gtin]=p.name)}
+async function fetchAll(q){let all=[];for(let f=0;;f+=1000){const {data,error}=await q().range(f,f+999);if(error)return {error};all=all.concat(data);if(data.length<1000)return {data:all}}}
+async function loadStock(){const {data,error}=await fetchAll(()=>sb.from('stock_items').select('*').order('location').order('id'));if(error){say('Could not load the list: '+error.message,'err');return}stock=data;renderStock()}
+async function loadProducts(){const {data}=await fetchAll(()=>sb.from('products').select('*').order('gtin'));products={};(data||[]).forEach(p=>products[p.gtin]=p.name)}
 const loc=()=>$('loc').value.trim();
 function openCard(p,title){
   pending=p;$('card').hidden=false;$('inBg').hidden=false;$('cardTitle').textContent=title;
@@ -157,13 +158,13 @@ function renderStock(){
   $('sExp').textContent=stock.filter(x=>['bad','soon'].includes(expClass(x.expiry))).length;
   $('locs').innerHTML=[...new Set(stock.map(x=>x.location).filter(Boolean))].map(x=>'<option value="'+esc(x)+'">').join('');
   const q=$('q').value.trim().toLocaleLowerCase();
-  const rows=q?stock.filter(x=>[x.name,x.gtin,x.lot,x.location,x.note,who(x.counted_by)].join(' ').toLocaleLowerCase().includes(q)):stock;
+  const rows=q?stock.filter(x=>[x.name,x.gtin,x.lot,x.location,x.note,who(x.counted_by),...Object.values(x.extra||{})].join(' ').toLocaleLowerCase().includes(q)):stock;
   if(!stock.length){$('list').innerHTML='<div class="empty"><b>Nothing counted yet.</b><br>Enter a location above and scan the first barcode.</div>';return}
   if(!rows.length){$('list').innerHTML='<div class="empty">No rows match the search.</div>';return}
   const adm=role==='admin';
   $('list').innerHTML='<div class="scroll"><table class="stack"><thead><tr><th>Product</th><th>Location</th><th>Lot</th><th>Expiry</th><th style="text-align:right">Qty</th><th></th></tr></thead><tbody>'+rows.map(x=>{
     const ec=expClass(x.expiry);
-    return '<tr'+(+x.qty?'':' class="zero"')+'><td class="full"><span class="nm">'+esc(x.name||'Unnamed product')+'</span><div class="code">'+esc(x.gtin)+(x.serials?.length?' · serial: '+esc(x.serials.join(', ')):'')+'</div>'+(x.note?'<div class="code">Note: '+esc(x.note)+'</div>':'')+'<div class="code">'+esc(who(x.counted_by))+' · '+esc(fmtDate(x.updated_at))+'</div></td>'
+    return '<tr'+(+x.qty?'':' class="zero"')+'><td class="full"><span class="nm">'+esc(x.name||'Unnamed product')+'</span><div class="code">'+esc(x.gtin)+(x.serials?.length?' · serial: '+esc(x.serials.join(', ')):'')+'</div>'+(x.note?'<div class="code">Note: '+esc(x.note)+'</div>':'')+(x.extra&&Object.keys(x.extra).length?'<div class="code">'+esc(Object.entries(x.extra).map(([k,v])=>k+': '+v).join(' · '))+'</div>':'')+'<div class="code">'+esc(who(x.counted_by))+' · '+esc(fmtDate(x.updated_at))+'</div></td>'
     +'<td>'+esc(x.location||'–')+'</td><td class="code">'+esc(x.lot||'–')+'</td><td>'+(x.expiry?'<span class="exp '+ec+'">'+fmtDate(x.expiry)+'</span>':'–')+'</td>'
     +'<td class="n">'+esc(x.qty)+'</td><td><div class="act"><button data-a="m" data-id="'+esc(x.id)+'" aria-label="Decrease by one">−1</button><button data-a="p" data-id="'+esc(x.id)+'" aria-label="Increase by one">+1</button>'+(adm?'<button data-a="d" data-id="'+esc(x.id)+'">Delete</button>':'')+'</div></td></tr>'}).join('')+'</tbody></table></div>';
 }
@@ -310,14 +311,14 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden&&scanning)c
 
 /* ================= DEVICES ================= */
 let dFilter='all',cur=null,newFiles=[];
-async function loadDevices(){const {data,error}=await sb.from('devices').select('*').order('next_service_on',{ascending:true,nullsFirst:false}).limit(10000);if(error){sayIn('dMsg','Could not load devices: '+error.message,'err');return}devices=data;renderDevices()}
+async function loadDevices(){const {data,error}=await fetchAll(()=>sb.from('devices').select('*').order('next_service_on',{ascending:true,nullsFirst:false}).order('id'));if(error){sayIn('dMsg','Could not load devices: '+error.message,'err');return}devices=data;renderDevices()}
 function dueClass(d){if(!d||d.status==='retired')return'';const t=today();if(d.next_service_on<t)return'bad';return d.next_service_on<=addMonths(t,1)?'soon':'ok'}
 function renderDevices(){
   const act=devices.filter(d=>d.status!=='retired');
   $('dAll').textContent=act.length;$('dSoon').textContent=act.filter(d=>dueClass(d)==='soon').length;$('dLate').textContent=act.filter(d=>dueClass(d)==='bad').length;
   $('sites').innerHTML=[...new Set(devices.map(d=>d.site).filter(Boolean))].map(x=>'<option value="'+esc(x)+'">').join('');
   const q=$('dq').value.trim().toLocaleLowerCase();
-  let rows=devices.filter(d=>!q||[d.name,d.manufacturer,d.serial,d.gtin,d.site,d.room].join(' ').toLocaleLowerCase().includes(q));
+  let rows=devices.filter(d=>!q||[d.name,d.manufacturer,d.serial,d.gtin,d.site,d.room,...Object.values(d.extra||{})].join(' ').toLocaleLowerCase().includes(q));
   if(dFilter==='soon')rows=rows.filter(d=>dueClass(d)==='soon');if(dFilter==='late')rows=rows.filter(d=>dueClass(d)==='bad');if(dFilter==='repair')rows=rows.filter(d=>d.status==='in_repair');
   if(!devices.length){$('dList').innerHTML='<div class="empty"><b>No devices yet.</b><br>Scan a device barcode or press "Add new device".</div>';return}
   if(!rows.length){$('dList').innerHTML='<div class="empty">No devices match this filter.</div>';return}
@@ -343,6 +344,7 @@ function openDevice(d,pre){
   $('ddTitle').textContent=d?d.name:'New device';$('ddSub').textContent=d?[d.site,d.room].filter(Boolean).join(' · '):'Fill in the details and save; then you can add service records.';
   $('dName').value=v.name||'';$('dMan').value=v.manufacturer||'';$('dSer').value=v.serial||'';$('dGtin').value=v.gtin||'';$('dSite').value=v.site||'';$('dRoom').value=v.room||'';
   $('dInst').value=v.installed_on||'';$('dInt').value=v.service_interval_months||'';$('dNext').value=v.next_service_on||'';$('dStat').value=v.status||'active';$('dNote').value=v.note||'';
+  const ex=Object.entries(v.extra||{});$('dExtra').hidden=!ex.length;$('dExtra').innerHTML=ex.length?'<b>From the customer list</b><dl>'+ex.map(([k,x])=>'<dt>'+esc(k)+'</dt><dd>'+esc(x)+'</dd>').join('')+'</dl>':'';
   $('dSave').textContent=d?'Save changes':'Save device';show('dDel',!!d&&role==='admin');show('histBox',!!d);show('recForm',false);
   if(d)loadRecords();else $('dName').focus();
 }
@@ -390,6 +392,318 @@ $('recForm').onsubmit=async e=>{e.preventDefault();$('rSave').disabled=true;$('r
     show('recForm',false);newFiles=[];await loadDevices();cur=devices.find(x=>x.id===cur.id)||cur;$('dNext').value=cur.next_service_on||'';$('dStat').value=cur.status;await loadRecords();
   }catch(err){alert('Could not save: '+(err.message||err))}
   $('rSave').disabled=false;$('rSave').textContent='Save service record'};
+
+/* ================= IMPORT (customer lists as Excel / CSV) ================= */
+// Customers upload the lists they already keep; we map their columns onto our fields, check every row,
+// then write our own clean copy into stock_items / devices. Columns we have no field for are kept in "extra".
+const nrm=s=>String(s??'').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/ı/g,'i').replace(/ß/g,'ss').replace(/[^a-z0-9]+/g,' ').trim();
+const IMPF={
+  stock:{title:'Import stock list',table:'stock_items',defL:'Location for rows without one',defK:'location',fields:[
+    {k:'location',l:'Location / shelf',syn:['location','loc','shelf','storage','storage location','bin','lagerort','lagerplatz','lager','regal','standort','fach','ort','depo','raf','konum','yer','lokasyon','depo yeri']},
+    {k:'name',l:'Product name',req:'Name or code',syn:['product name','product','name','description','article','item','item name','material','artikel','artikelbezeichnung','bezeichnung','produkt','produktname','beschreibung','urun','urun adi','malzeme','malzeme adi','tanim','aciklama']},
+    {k:'gtin',l:'GTIN / product code',req:'Name or code',syn:['gtin','ean','ean code','barcode','bar code','code','product code','upc','udi','udi di','ref','ref no','article number','artikelnummer','artikel nr','art nr','artnr','sku','pzn','barkod','kod','urun kodu','gtin code']},
+    {k:'lot',l:'Lot / batch',syn:['lot','lot no','lot number','batch','batch no','batch number','charge','chargennummer','charge nr','chargen nr','los','losnummer','parti','parti no','lot numarasi']},
+    {k:'expiry',l:'Expiry date',syn:['expiry','expiry date','exp','exp date','expiration','expiration date','best before','use by','verfall','verfallsdatum','verfalldatum','ablaufdatum','ablauf','haltbarkeit','haltbar bis','mhd','skt','son kullanma','son kullanma tarihi','son kul tarihi']},
+    {k:'serials',l:'Serial numbers',syn:['serial','serials','serial no','serial number','serial numbers','sn','s n','seriennummer','seriennummern','serien nr','seri no','seri numarasi','seri']},
+    {k:'qty',l:'Quantity',syn:['qty','quantity','count','amount','stock','on hand','units','pcs','menge','anzahl','bestand','stuck','stk','istbestand','miktar','adet','stok','sayim']},
+    {k:'note',l:'Note',syn:['note','notes','comment','comments','remark','remarks','bemerkung','bemerkungen','kommentar','notiz','hinweis','not','notlar','aciklamalar']}]},
+  devices:{title:'Import device list',table:'devices',defL:'Customer / site for rows without one',defK:'site',fields:[
+    {k:'name',l:'Device / model',req:'Required',syn:['device','device name','model','device model','name','equipment','asset','gerat','geratebezeichnung','geratename','geratetyp','bezeichnung','typ','type','modell','cihaz','cihaz adi','cihaz modeli','ekipman']},
+    {k:'manufacturer',l:'Manufacturer',syn:['manufacturer','make','brand','vendor','producer','hersteller','marke','fabrikat','uretici','marka','imalatci']},
+    {k:'serial',l:'Serial no',syn:['serial','serial no','serial number','sn','s n','seriennummer','serien nr','ser nr','fabriknummer','seri no','seri numarasi','seri']},
+    {k:'gtin',l:'GTIN / product code',syn:['gtin','ean','udi','udi di','barcode','article number','artikelnummer','art nr','ref','ref no','product code','urun kodu','barkod']},
+    {k:'site',l:'Customer / site',syn:['customer','client','site','hospital','clinic','facility','organisation','organization','kunde','kundenname','standort','einrichtung','klinik','krankenhaus','praxis','betreiber','musteri','musteri adi','hastane','kurum','firma','tesis']},
+    {k:'room',l:'Department / room',syn:['room','department','dept','ward','unit','area','raum','abteilung','station','bereich','zimmer','oda','bolum','birim','departman']},
+    {k:'installed_on',l:'Installed on',syn:['installed','installed on','installation','installation date','install date','commissioning','commissioning date','inbetriebnahme','installationsdatum','aufstellung','aufstelldatum','baujahr','kurulum','kurulum tarihi','devreye alma']},
+    {k:'service_interval_months',l:'Service interval',syn:['interval','service interval','maintenance interval','inspection interval','intervall','wartungsintervall','prufintervall','stk intervall','periyot','bakim periyodu','bakim araligi','bakim periyodu ay']},
+    {k:'last_service',l:'Last service (to calculate the next)',syn:['last service','last maintenance','last inspection','letzte wartung','letzte prufung','letzte stk','zuletzt gewartet','son bakim','son bakim tarihi']},
+    {k:'next_service_on',l:'Next service',syn:['next service','next maintenance','next inspection','service due','due','due date','nachste wartung','nachste prufung','nachste stk','fallig','fallig am','wartung fallig','sonraki bakim','sonraki bakim tarihi','bakim tarihi']},
+    {k:'status',l:'Status',syn:['status','state','condition','zustand','betriebszustand','durum']},
+    {k:'note',l:'Note',syn:['note','notes','comment','remark','remarks','bemerkung','bemerkungen','kommentar','notiz','hinweis','not','notlar','aciklama']}]}
+};
+Object.values(IMPF).forEach(K=>K.fields.forEach(f=>{f.syn=[...new Set([nrm(f.l),...f.syn.map(nrm)])]}));
+const IMP_COLS={stock_items:['id','location','name','gtin','lot','expiry','serials','qty','note','extra'],devices:['id','name','manufacturer','gtin','serial','site','room','installed_on','service_interval_months','next_service_on','status','note','extra']};
+let imp=null;
+
+function scoreHeader(h,f){let best=0;for(const s of f.syn){if(!s)continue;if(h===s)best=Math.max(best,200+s.length);else if((' '+h+' ').includes(' '+s+' '))best=Math.max(best,100+s.length);else if(s.length>=6&&h.includes(s))best=Math.max(best,50+s.length)}return best}
+function autoMap(kind,hdr){
+  const K=IMPF[kind],map={},used=new Set(),hn=hdr.map(nrm);
+  let saved={};try{saved=JSON.parse(localStorage.getItem('imp.map.'+kind)||'{}')}catch(e){}
+  K.fields.forEach(f=>map[f.k]=-1);
+  hn.forEach((h,i)=>{const k=saved[h];if(h&&k&&map[k]===-1&&!used.has(i)){map[k]=i;used.add(i)}});
+  const cand=[];K.fields.forEach(f=>{if(map[f.k]>=0)return;hn.forEach((h,i)=>{if(!h||used.has(i))return;const s=scoreHeader(h,f);if(s)cand.push([s,f.k,i])})});
+  cand.sort((a,b)=>b[0]-a[0]).forEach(([s,k,i])=>{if(map[k]===-1&&!used.has(i)){map[k]=i;used.add(i)}});
+  return map;
+}
+function guessHeader(rows){
+  const w=Math.max(0,...rows.slice(0,30).map(r=>r.filter(Boolean).length));
+  for(let i=0;i<Math.min(rows.length,15);i++){const r=rows[i]||[],n=r.filter(Boolean).length;if(n>=Math.max(2,Math.ceil(w*.5))&&r.filter(v=>v&&!/^[\d.,\-\/ ]+$/.test(v)).length>=Math.ceil(n*.6))return i}
+  return 0;
+}
+const colL=i=>{let s='';i++;while(i){const m=(i-1)%26;s=String.fromCharCode(65+m)+s;i=Math.floor((i-1)/26)}return s};
+const iso=(y,m,d)=>{const x=new Date(Date.UTC(y,m-1,d));return x.getUTCFullYear()===y&&x.getUTCMonth()===m-1&&x.getUTCDate()===d?y+'-'+String(m).padStart(2,'0')+'-'+String(d).padStart(2,'0'):null};
+const lastDay=(y,m)=>new Date(Date.UTC(y,m,0)).getUTCDate();
+function parseDate(v,endOfMonth){
+  v=String(v||'').trim();if(!v)return '';let m;
+  const yy=y=>y<100?2000+y:y;
+  if((m=v.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T ].*)?$/)))return iso(+m[1],+m[2],+m[3]);
+  if((m=v.match(/^(\d{1,2})[.\/\-](\d{1,2})[.\/\-](\d{2}|\d{4})\.?$/))){let d=+m[1],mo=+m[2];if(mo>12&&d<=12)[d,mo]=[mo,d];return iso(yy(+m[3]),mo,d)}
+  if((m=v.match(/^(\d{4})[.\/\-](\d{1,2})$/))){const y=+m[1],mo=+m[2];return mo>=1&&mo<=12?iso(y,mo,endOfMonth?lastDay(y,mo):1):null}
+  if((m=v.match(/^(\d{1,2})[.\/\-](\d{4}|\d{2})$/))){const y=yy(+m[2]),mo=+m[1];return mo>=1&&mo<=12?iso(y,mo,endOfMonth?lastDay(y,mo):1):null}
+  if(/^\d{5}(\.\d+)?$/.test(v)&&+v>20000&&+v<80000){const d=new Date(Math.round((+v-25569)*864e5));return d.toISOString().slice(0,10)}
+  return null;
+}
+function parseQty(v){
+  v=String(v||'').replace(/[\s\u00a0']/g,'').replace(/(stk|pcs|st|adet|x)\.?$/i,'');if(!v)return '';
+  if(/^\d{1,3}([.,]\d{3})+$/.test(v))return +v.replace(/[.,]/g,'');
+  if(/^\d+([.,]0+)?$/.test(v))return parseInt(v,10);
+  return null;
+}
+function parseInterval(v){
+  const s=nrm(v);if(!s)return '';
+  const W={'jahrlich':12,'yearly':12,'annual':12,'annually':12,'yillik':12,'halbjahrlich':6,'semiannual':6,'semi annual':6,'half yearly':6,'6 aylik':6,'vierteljahrlich':3,'quarterly':3,'quartalsweise':3,'3 aylik':3,'monatlich':1,'monthly':1,'aylik':1,'zweijahrlich':24,'2 jahrlich':24,'biennial':24,'every 2 years':24,'alle 2 jahre':24,'2 yillik':24};
+  if(W[s])return W[s];
+  const m=s.match(/^(\d+(?:[.,]\d+)?)\s*(.*)$/);if(!m)return null;
+  const n=parseFloat(m[1].replace(',','.')),u=m[2];
+  const months=/^(y|yr|yrs|year|years|j|jahr|jahre|jahren|yil|sene)\b/.test(u)?n*12:/^(w|wk|week|weeks|woche|wochen|hafta)\b/.test(u)?n/4.345:n;
+  const r=Math.round(months);return r>0&&r<=240?r:null;
+}
+function parseStatus(v){
+  const s=nrm(v);if(!s)return '';
+  if(/^(active|aktiv|aktif|in service|in betrieb|im einsatz|ok|in use|operational|kullanimda|calisiyor|faal)$/.test(s))return 'active';
+  if(/(defe[ck]t|faulty|broken|in repair|repair|reparatur|out of order|ariza|arizali|tamir|bozuk|gesperrt)/.test(s))return 'in_repair';
+  if(/(retired|ausgemustert|ausser betrieb|verschrottet|scrapped|decommissioned|disposed|hurda|kullanim disi|inaktiv|inactive)/.test(s))return 'retired';
+  return null;
+}
+function normGtin(v){v=String(v||'').trim();const d=v.replace(/[\s\-]/g,'');if(/^\d+$/.test(d)&&[8,12,13,14].includes(d.length))return d.padStart(14,'0');return v}
+const splitSerials=v=>[...new Set(String(v||'').split(/[,;|\n\/]+/).map(s=>s.trim()).filter(Boolean))];
+const uniq=a=>[...new Set(a)];
+const sameJ=(a,b)=>JSON.stringify(a??null)===JSON.stringify(b??null);
+const stockKey=r=>[(r.location||'').toLowerCase(),r.gtin||'',r.lot||'',r.expiry||'',r.gtin?'':(r.name||'').toLowerCase()].join('|');
+
+function openImport(kind){
+  imp={kind,step:1,sheets:null,sheet:0,hdrRow:0,map:{},keepExtra:true,def:'',exist:'update',qtyMode:'set',res:null,filter:'all'};
+  $('impTitle').textContent=IMPF[kind].title;$('impFile').value='';sayIn('impMsg','');
+  $('impTplHelp').textContent=kind==='stock'?'Columns: location, product name, GTIN, lot, expiry, serial numbers, quantity, note.':'Columns: device, manufacturer, serial no, GTIN, customer / site, room, installed on, service interval, last / next service, status, note.';
+  $('imp').hidden=false;impStep(1);
+}
+function impStep(n){imp.step=n;[1,2,3,4].forEach(i=>show('impS'+i,i===n));document.querySelectorAll('#impSteps li').forEach((li,i)=>{li.classList.toggle('on',i+1===n);li.classList.toggle('done',i+1<n)});$('impBox2').scrollTop=0}
+function closeImport(){$('imp').hidden=true;imp=null}
+$('impX').onclick=()=>{if(imp?.step===4||!imp?.sheets||confirm('Close the import? Nothing has been saved yet.'))closeImport()};
+$('impStock').onclick=()=>openImport('stock');
+$('impDev').onclick=()=>openImport('devices');
+async function impLoadFile(f){
+  if(!f)return;sayIn('impMsg','Reading '+f.name+'…');
+  if(f.size>25*1024*1024){sayIn('impMsg','The file is larger than 25 MB. Split the list or save it as CSV.','err');return}
+  try{
+    const sheets=(await Sheet.read(f)).filter(s=>s.rows.some(r=>r.some(Boolean)));
+    if(!sheets.length)throw new Error('The file has no data.');
+    imp.file=f.name;imp.sheets=sheets;
+    const want=imp.kind==='stock'?/(stock|lager|inventur|bestand|depo|stok|envanter|inventory)/i:/(ger[aä]t|device|cihaz|asset|equipment|anlage)/i;
+    imp.sheet=Math.max(0,sheets.findIndex(s=>!s.hidden&&want.test(s.name)));if(sheets[imp.sheet].hidden)imp.sheet=Math.max(0,sheets.findIndex(s=>!s.hidden));
+    impPrepSheet();sayIn('impMsg','');impStep(2);
+  }catch(e){sayIn('impMsg',e.message||String(e),'err')}
+}
+function impPrepSheet(keepHdr){
+  const rows=imp.sheets[imp.sheet].rows;if(!keepHdr)imp.hdrRow=guessHeader(rows);
+  imp.hdr=(rows[imp.hdrRow]||[]).map(String);
+  imp.width=Math.max(imp.hdr.length,...rows.slice(imp.hdrRow,imp.hdrRow+200).map(r=>r.length));
+  imp.map=autoMap(imp.kind,imp.hdr);imp.auto={...imp.map};renderMap();
+}
+$('impFile').onchange=e=>impLoadFile(e.target.files[0]);
+const drop=$('impDrop');
+['dragenter','dragover'].forEach(t=>drop.addEventListener(t,e=>{e.preventDefault();drop.classList.add('over')}));
+['dragleave','drop'].forEach(t=>drop.addEventListener(t,e=>{e.preventDefault();drop.classList.remove('over')}));
+drop.addEventListener('drop',e=>impLoadFile(e.dataTransfer.files[0]));
+
+function colTitle(i){const h=imp.hdr[i];return colL(i)+(h?' · '+h:'')}
+function renderMap(){
+  const K=IMPF[imp.kind],rows=imp.sheets[imp.sheet].rows,body=rows.slice(imp.hdrRow+1);
+  $('impSheet').innerHTML=imp.sheets.map((s,i)=>'<option value="'+i+'"'+(i===imp.sheet?' selected':'')+'>'+esc(s.name)+' ('+s.rows.length+' rows)'+(s.hidden?' · hidden':'')+'</option>').join('');
+  $('impSheetL').hidden=imp.sheets.length<2;
+  $('impHdr').innerHTML=rows.slice(0,15).map((r,i)=>'<option value="'+i+'"'+(i===imp.hdrRow?' selected':'')+'>Row '+(i+1)+': '+esc(r.filter(Boolean).slice(0,4).join(' | ').slice(0,60)||'(empty)')+'</option>').join('');
+  $('impFileInfo').textContent=imp.file+' · '+body.filter(r=>r.some(Boolean)).length+' data rows';
+  const opts=i=>'<option value="-1">— not in the file —</option>'+Array.from({length:imp.width},(_,c)=>'<option value="'+c+'"'+(c===i?' selected':'')+'>'+esc(colTitle(c))+'</option>').join('');
+  const sample=i=>i<0?'':uniq(body.map(r=>r[i]).filter(Boolean)).slice(0,3).join(' · ');
+  $('impMap').innerHTML=K.fields.map(f=>{const i=imp.map[f.k];return '<div class="m'+(i>=0?(imp.auto[f.k]===i?' auto':' set'):'')+'"><label for="mp_'+f.k+'"><b>'+esc(f.l)+'</b>'+(f.req?'<small>'+esc(f.req)+'</small>':'')+'</label><select id="mp_'+f.k+'" data-k="'+f.k+'">'+opts(i)+'</select><span class="smp" title="'+esc(sample(i))+'">'+esc(sample(i)||(i>=0?'(empty column)':''))+'</span></div>'}).join('');
+  const used=new Set(Object.values(imp.map)),rest=Array.from({length:imp.width},(_,c)=>c).filter(c=>!used.has(c)&&body.some(r=>r[c]));
+  $('impRest').innerHTML=rest.length?'<b>Other columns:</b> '+rest.map(c=>'<span class="badge">'+esc(colTitle(c))+'</span>').join(' '):'All columns with data are assigned.';
+  $('impExtraL').hidden=!rest.length;$('impExtra').checked=imp.keepExtra;
+  $('impDefL').textContent=K.defL;$('impDef').value=imp.def;$('impDef').setAttribute('list',imp.kind==='stock'?'locs':'sites');
+}
+$('impMap').onchange=e=>{const s=e.target.closest('select[data-k]');if(!s)return;const v=+s.value;if(v>=0)Object.keys(imp.map).forEach(k=>{if(imp.map[k]===v)imp.map[k]=-1});imp.map[s.dataset.k]=v;renderMap()};
+$('impSheet').onchange=e=>{imp.sheet=+e.target.value;impPrepSheet()};
+$('impHdr').onchange=e=>{imp.hdrRow=+e.target.value;impPrepSheet(true)};
+$('impExtra').onchange=e=>imp.keepExtra=e.target.checked;
+$('impDef').oninput=e=>imp.def=e.target.value.trim();
+$('impBack2').onclick=()=>impStep(1);
+$('impBack3').onclick=()=>impStep(2);
+$('impNext').onclick=()=>{
+  const K=IMPF[imp.kind],m=imp.map;
+  if(imp.kind==='stock'&&m.name<0&&m.gtin<0){sayIn('impMsg2','Assign at least the product name or the code column.','err');return}
+  if(imp.kind==='devices'&&m.name<0){sayIn('impMsg2','Assign the column with the device / model name.','err');return}
+  sayIn('impMsg2','');
+  try{const s={};imp.hdr.forEach((h,i)=>{const k=Object.keys(m).find(k=>m[k]===i);if(nrm(h)&&k)s[nrm(h)]=k});localStorage.setItem('imp.map.'+imp.kind,JSON.stringify(s))}catch(e){}
+  impAnalyze();impStep(3);
+};
+
+function impAnalyze(){
+  const K=IMPF[imp.kind],m=imp.map,rows=imp.sheets[imp.sheet].rows,used=new Set(Object.values(m).filter(i=>i>=0));
+  const out=[],seen={};
+  const existing={};
+  if(imp.kind==='stock')stock.forEach(x=>existing[stockKey({...x,expiry:x.expiry||''})]=x);
+  const devIdx={};if(imp.kind==='devices')devices.forEach(d=>{const k=d.serial?'s|'+d.serial.toLowerCase():'n|'+[d.name,d.site,d.room].map(x=>(x||'').toLowerCase()).join('|');(devIdx[k]=devIdx[k]||[]).push(d)});
+  for(let ri=imp.hdrRow+1;ri<rows.length;ri++){
+    const r=rows[ri]||[];if(!r.some(Boolean))continue;
+    const v=k=>m[k]>=0?String(r[m[k]]??'').trim():'';
+    const it={n:ri+1,cells:r,msgs:[],st:'new'},err=t=>{it.msgs.push(t);it.st='err'},warn=t=>it.msgs.push(t);
+    const extra={};
+    if(imp.keepExtra)for(let c=0;c<r.length;c++)if(!used.has(c)&&r[c])extra[imp.hdr[c]||'Column '+colL(c)]=r[c];
+    if(imp.kind==='stock'){
+      const rec={location:v('location')||imp.def,name:v('name'),gtin:normGtin(v('gtin')),lot:v('lot'),expiry:null,serials:splitSerials(v('serials')),qty:0,note:v('note'),extra};
+      if(!rec.name&&rec.gtin&&products[rec.gtin])rec.name=products[rec.gtin];
+      const e=v('expiry');if(e){const d=parseDate(e,true);if(d)rec.expiry=d;else{warn('Expiry "'+e+'" not understood, left empty');extra['Expiry (as in file)']=e}}
+      const q=v('qty');it.hasQty=!!q||rec.serials.length>0;
+      if(q){const n=parseQty(q);if(n===null)err('Quantity "'+q+'" is not a whole number');else rec.qty=n}else rec.qty=rec.serials.length;
+      if(rec.serials.length&&rec.qty<rec.serials.length)warn('Quantity is smaller than the number of serial numbers');
+      if(!rec.name&&!rec.gtin)err('No product name and no code');
+      if(m.qty>=0&&!q&&!rec.serials.length)warn('No quantity, counted as 0');
+      it.rec=rec;
+      if(it.st!=='err'){
+        const key=stockKey({...rec,expiry:rec.expiry||''});
+        if(seen[key]){const f=seen[key];f.rec.qty+=rec.qty;f.rec.serials=uniq([...f.rec.serials,...rec.serials]);if(rec.note&&!f.rec.note.includes(rec.note))f.rec.note=f.rec.note?f.rec.note+'; '+rec.note:rec.note;Object.assign(f.rec.extra,rec.extra);f.hasQty=f.hasQty||it.hasQty;f.msgs.push('Row '+it.n+' merged into this one');it.st='merged';it.msgs.push('Same item as row '+f.n+', merged into it');}
+        else{seen[key]=it;it.ex=existing[key]||null}
+      }
+    }else{
+      const rec={name:v('name'),manufacturer:v('manufacturer'),serial:v('serial'),gtin:normGtin(v('gtin')),site:v('site')||imp.def,room:v('room'),installed_on:null,service_interval_months:null,next_service_on:null,status:'active',note:v('note'),extra};
+      const dt=(k,lbl)=>{const x=v(k);if(!x)return null;const d=parseDate(x,false);if(d)return d;warn(lbl+' "'+x+'" not understood, left empty');extra[lbl+' (as in file)']=x;return null};
+      rec.installed_on=dt('installed_on','Installed on');rec.next_service_on=dt('next_service_on','Next service');const last=dt('last_service','Last service');
+      if(last)extra['Last service']=fmtDate(last);
+      const iv=v('service_interval_months');if(iv){const n=parseInterval(iv);if(n)rec.service_interval_months=n;else{warn('Service interval "'+iv+'" not understood, left empty');extra['Service interval (as in file)']=iv}}
+      const st=v('status');it.hasStatus=!!st;if(st){const s=parseStatus(st);if(s)rec.status=s;else{warn('Status "'+st+'" not understood, set to "In service"');extra['Status (as in file)']=st}}
+      if(!rec.next_service_on&&rec.service_interval_months&&(last||rec.installed_on)){
+        let d=addMonths(last||rec.installed_on,rec.service_interval_months);
+        if(!last){const t=today();let k=0;while(d<t&&k++<400)d=addMonths(d,rec.service_interval_months);warn('Next service estimated from installation date')}
+        rec.next_service_on=d;
+      }
+      if(!rec.name)err('No device / model name');
+      it.rec=rec;
+      if(it.st!=='err'){
+        const s=rec.serial.toLowerCase(),key='n|'+[rec.name,rec.site,rec.room].map(x=>x.toLowerCase()).join('|');
+        const ok=(a,b)=>!a||!b||a===b,sk=s?'s|'+s:key;
+        const dup=(seen[sk]||[]).find(f=>!s||ok(f.rec.gtin,rec.gtin));
+        if(dup){if(s)err('Same serial number as row '+dup.n);else{it.st='merged';it.msgs.push('Same device as row '+dup.n+' (no serial number), skipped')}}
+        else{(seen[sk]=seen[sk]||[]).push(it);it.ex=(devIdx[sk]||[]).find(d=>!s||ok(d.gtin,rec.gtin))||null}
+      }
+    }
+    out.push(it);
+  }
+  // decide new / update / unchanged / skip
+  out.forEach(it=>{
+    if(it.st==='err'||it.st==='merged'||!it.ex)return;
+    if(imp.exist==='skip'){it.st='skip';it.msgs.unshift('Already in the list, skipped');return}
+    const ex=it.ex,r=it.rec,ch={};
+    if(imp.kind==='stock'){
+      if(r.name&&r.name!==ex.name)ch.name=r.name;
+      const q=imp.qtyMode==='add'?(+ex.qty||0)+r.qty:(it.hasQty?r.qty:+ex.qty);if(q!==+ex.qty)ch.qty=q;
+      const se=uniq([...(ex.serials||[]),...r.serials]);if(!sameJ(se,ex.serials||[]))ch.serials=se;
+      if(r.note&&r.note!==ex.note)ch.note=r.note;
+    }else{
+      ['name','manufacturer','gtin','serial','site','room','installed_on','service_interval_months','next_service_on','note'].forEach(k=>{if(r[k]!=null&&r[k]!==''&&r[k]!==ex[k])ch[k]=r[k]});
+      if(it.hasStatus&&r.status!==ex.status)ch.status=r.status;
+    }
+    const ext={...(ex.extra||{}),...r.extra};if(!sameJ(ext,ex.extra||{}))ch.extra=ext;
+    it.ch=ch;it.st=Object.keys(ch).length?'upd':'same';
+    if(it.st==='upd')it.msgs.unshift('Changes: '+Object.keys(ch).filter(k=>k!=='extra').map(k=>k==='qty'?'qty '+ex.qty+' → '+ch.qty:k.replace(/_on$|_months$/,'').replace(/_/g,' ')).concat(ch.extra?['extra info']:[]).join(', '));
+  });
+  imp.res=out;renderPreview();
+}
+const ST_L={new:'New',upd:'Update',same:'No change',skip:'Skipped',err:'Error',merged:'Merged'};
+function renderPreview(){
+  const res=imp.res,c={};res.forEach(it=>c[it.st]=(c[it.st]||0)+1);
+  const n=(c.new||0)+(c.upd||0);
+  $('impSum').innerHTML=['all','new','upd','same','skip','merged','err'].filter(k=>k==='all'||c[k]).map(k=>'<button type="button" data-f="'+k+'" class="'+(imp.filter===k?'on':'')+'">'+(k==='all'?'All rows':ST_L[k])+' <b>'+(k==='all'?res.length:c[k])+'</b></button>').join('');
+  $('impQtyL').hidden=imp.kind!=='stock';$('impExist').value=imp.exist;$('impQty').value=imp.qtyMode;
+  $('impGo').textContent=n?'Import '+n+' row'+(n===1?'':'s'):'Nothing to import';$('impGo').disabled=!n;
+  $('impErrDl').hidden=!(c.err||c.skip||c.merged);
+  const rows=imp.filter==='all'?res:res.filter(it=>it.st===imp.filter);
+  const H=imp.kind==='stock'?['Product','Code','Location','Lot','Expiry','Qty']:['Device','Serial no','Customer / site','Room','Next service','Status'];
+  const cells=r=>imp.kind==='stock'?[r.name,r.gtin,r.location,r.lot,fmtDate(r.expiry),r.qty]:[r.name,r.serial,r.site,r.room,fmtDate(r.next_service_on),STAT[r.status]||r.status];
+  $('impPrev').innerHTML=rows.length?'<table class="stack"><thead><tr><th>Row</th><th>Result</th>'+H.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+rows.slice(0,300).map(it=>{const v=cells(it.rec||{});
+    return '<tr><td class="code">'+it.n+'</td><td><span class="st '+it.st+'">'+ST_L[it.st]+'</span></td>'+v.map((x,i)=>'<td'+(i===0?' class="nm"':'')+'>'+esc(x??'')+'</td>').join('')+'</tr>'+(it.msgs.length?'<tr class="mrow"><td></td><td colspan="'+(H.length+1)+'" class="'+(it.st==='err'?'e':'')+'">'+esc(it.msgs.join(' · '))+'</td></tr>':'')}).join('')+'</tbody></table>'+(rows.length>300?'<p class="sub" style="padding:10px">Showing the first 300 of '+rows.length+' rows.</p>':''):'<div class="empty">No rows.</div>';
+}
+$('impSum').onclick=e=>{const b=e.target.closest('button[data-f]');if(!b)return;imp.filter=b.dataset.f;renderPreview()};
+$('impExist').onchange=e=>{imp.exist=e.target.value;impAnalyze()};
+$('impQty').onchange=e=>{imp.qtyMode=e.target.value;impAnalyze()};
+$('impErrDl').onclick=()=>{const bad=imp.res.filter(it=>['err','skip','merged'].includes(it.st));
+  download('import-problems-'+today()+'.csv',toCsv([['Row','Problem',...Array.from({length:imp.width},(_,c)=>imp.hdr[c]||'Column '+colL(c))]].concat(bad.map(it=>[it.n,it.msgs.join(' · '),...Array.from({length:imp.width},(_,c)=>it.cells[c]||'')]))),'text/csv')};
+
+async function chunked(arr,size,fn){for(let i=0;i<arr.length;i+=size){const r=await fn(arr.slice(i,i+size),i);if(r?.error)throw r.error}}
+$('impGo').onclick=async()=>{
+  const K=IMPF[imp.kind],t=K.table,res=imp.res,cols=IMP_COLS[t];
+  const news=res.filter(it=>it.st==='new'),ups=res.filter(it=>it.st==='upd');
+  if(!news.length&&!ups.length)return;
+  $('impGo').disabled=true;$('impBack3').disabled=true;sayIn('impMsg3','Saving…');
+  let im=null,done={c:0,u:0};const undo=[];
+  try{
+    const mapping={};Object.entries(imp.map).forEach(([k,i])=>{if(i>=0)mapping[imp.hdr[i]||'Column '+colL(i)]=k});
+    const r0=await sb.from('imports').insert({kind:imp.kind,file_name:imp.file,sheet:imp.sheets[imp.sheet].name,mapping,rows_total:res.length}).select().single();
+    if(r0.error)throw r0.error;im=r0.data;
+    await chunked(news,400,async(part,i)=>{sayIn('impMsg3','Saving new rows… '+Math.min(i+part.length,news.length)+' / '+news.length);
+      const rows=part.map(it=>{const r={...it.rec,import_id:im.id};delete r.last_service;return r});
+      const q=await sb.from(t).insert(rows);if(!q.error)done.c+=part.length;return q});
+    await chunked(ups,400,async(part,i)=>{sayIn('impMsg3','Updating existing rows… '+Math.min(i+part.length,ups.length)+' / '+ups.length);
+      const rows=part.map(it=>{const o={};cols.forEach(k=>o[k]=it.ex[k]??(k==='extra'?{}:k==='serials'?[]:null));const b={...o};Object.assign(o,it.ch);if(t==='stock_items'){o.counted_by=me.id;o.updated_at=new Date().toISOString();b.counted_by=it.ex.counted_by;b.updated_at=it.ex.updated_at}return {o,b}});
+      const q=await sb.from(t).upsert(rows.map(x=>x.o),{onConflict:'id'});if(!q.error){done.u+=part.length;undo.push(...rows.map(x=>x.b))}return q});
+    if(imp.kind==='stock'){const pr={};news.concat(ups).forEach(it=>{if(it.rec.gtin&&it.rec.name&&!products[it.rec.gtin])pr[it.rec.gtin]=it.rec.name});const list=Object.entries(pr).map(([gtin,name])=>({gtin,name}));
+      if(list.length)await chunked(list,500,p=>sb.from('products').upsert(p,{onConflict:'gtin',ignoreDuplicates:true}));list.forEach(p=>products[p.gtin]=p.name)}
+    sayIn('impMsg3','');
+  }catch(e){
+    const m=e.message||String(e);
+    sayIn('impMsg3',(/imports|import_id|extra/.test(m)&&/(does not exist|schema cache|Could not find)/.test(m)?'The database is not ready for imports yet. An admin needs to run migrations/2026-12-06-import.sql in the Supabase SQL editor once. ':/stock_items_key|devices_gtin_serial|duplicate key/.test(m)?'Some rows already exist in the database (maybe someone else added them meanwhile). Go back and check again. ':'Import stopped: ')+m,'err');
+  }
+  if(im)await sb.from('imports').update({created_count:done.c,updated_count:done.u,skipped_count:res.length-done.c-done.u,undo}).eq('id',im.id);
+  $('impGo').disabled=false;$('impBack3').disabled=false;
+  imp.lastId=im?.id;
+  if(done.c||done.u||!$('impMsg3').classList.contains('err')){
+    $('impDone').innerHTML='<b>'+done.c+'</b> new and <b>'+done.u+'</b> updated rows are now in our '+(imp.kind==='stock'?'stock list':'device list')+'.'+(res.length-done.c-done.u?' '+(res.length-done.c-done.u)+' rows were not imported (errors, unchanged or merged).':'')+($('impMsg3').classList.contains('err')?'<br><span style="color:var(--red)">'+esc($('impMsg3').textContent)+'</span>':'');
+    $('impUndo').hidden=!im;impStep(4);
+  }
+  imp.kind==='stock'?loadStock():loadDevices();loadImports();
+};
+$('impBack1').onclick=closeImport;
+$('impClose').onclick=()=>{const k=imp?.kind;closeImport();document.querySelector('#tabs button[data-t="'+(k==='stock'?'stock':'dev')+'"]').click()};
+$('impUndo').onclick=()=>{const id=imp?.lastId;if(id)confirmDel('Undo this import? New rows it created are deleted and changed rows get their old values back.',async()=>{await undoImport(id);closeImport()})};
+
+async function undoImport(id){
+  const {data:im,error}=await sb.from('imports').select('*').eq('id',id).single();if(error){alert(error.message);return}
+  const t=im.kind==='stock'?'stock_items':'devices';
+  const d=await sb.from(t).delete().eq('import_id',id);if(d.error){alert('Could not undo: '+d.error.message);return}
+  try{await chunked(im.undo||[],400,p=>sb.from(t).upsert(p,{onConflict:'id'}))}catch(e){alert('New rows were removed, but some changed rows could not be restored: '+e.message)}
+  await sb.from('imports').update({undone_at:new Date().toISOString()}).eq('id',id);
+  t==='stock_items'?loadStock():loadDevices();loadImports();
+}
+async function loadImports(){
+  if(role!=='admin')return;
+  const {data,error}=await sb.from('imports').select('id,kind,file_name,sheet,created_count,updated_count,skipped_count,undone_at,created_by,created_at').order('created_at',{ascending:false}).limit(20);
+  if(error){$('impHist').innerHTML='<p class="msg warn">Imports are not set up in the database yet. Run <b>migrations/2026-12-06-import.sql</b> once in the Supabase SQL editor.</p>';return}
+  $('impHist').innerHTML=data.length?'<div class="scroll"><table><thead><tr><th>Date</th><th>List</th><th>File</th><th>Result</th><th></th></tr></thead><tbody>'+data.map(x=>'<tr><td>'+esc(fmtDate(x.created_at))+'<div class="code">'+esc(who(x.created_by))+'</div></td><td>'+(x.kind==='stock'?'Stock':'Devices')+'</td><td class="code">'+esc(x.file_name)+(x.sheet&&x.sheet!==x.file_name.replace(/\.[^.]+$/,'')?' · '+esc(x.sheet):'')+'</td><td>'+x.created_count+' new · '+x.updated_count+' updated</td><td>'+(x.undone_at?'<span class="badge">Undone</span>':'<button type="button" data-undo="'+esc(x.id)+'">Undo</button>')+'</td></tr>').join('')+'</tbody></table></div>':'<p class="sub">No imports yet.</p>';
+}
+$('impHist').onclick=e=>{const b=e.target.closest('button[data-undo]');if(b)confirmDel('Undo this import? New rows it created are deleted (devices with their service records) and changed rows get their old values back.',()=>undoImport(b.dataset.undo))};
+
+/* ---------- templates ---------- */
+function template(kind,fmt){
+  const S=kind==='stock'
+    ?{h:['Location / shelf','Product name','GTIN / product code','Lot / batch','Expiry date','Serial numbers','Quantity','Note'],w:[18,32,20,14,14,22,10,24],
+      help:[['Column','Required','What to enter','Example'],['Location / shelf','','Where the item is stored','A-3 top shelf'],['Product name','Name or code','Product name as you know it','Syringe 5 ml'],['GTIN / product code','Name or code','EAN / GTIN from the barcode, or your article number','04012345678901'],['Lot / batch','','Lot or batch number','L2309A'],['Expiry date','','DD.MM.YYYY, YYYY-MM-DD or MM/YYYY','31.05.2027'],['Serial numbers','','For serialised items; several separated by commas','SN001, SN002'],['Quantity','','Whole number. Empty = number of serial numbers, else 0','50'],['Note','','Anything else','box opened'],[],['Extra columns are fine: you can keep them as extra info during the import.']]}
+    :{h:['Device / model','Manufacturer','Serial no','GTIN / product code','Customer / site','Department / room','Installed on','Service interval (months)','Last service','Next service','Status','Note'],w:[28,18,16,18,24,18,14,14,14,14,14,24],
+      help:[['Column','Required','What to enter','Example'],['Device / model','Yes','Device type or model name','Infusion pump Space'],['Manufacturer','','','B. Braun'],['Serial no','','Used to recognise the device again on later imports and scans','IS-004711'],['GTIN / product code','','From the device label (UDI)','04046964123456'],['Customer / site','','Customer, hospital or practice','Clinic North'],['Department / room','','','ICU, room 3'],['Installed on','','DD.MM.YYYY or YYYY-MM-DD','01.03.2022'],['Service interval (months)','','Number of months, or e.g. "yearly", "6 months", "2 years"','12'],['Last service','','Used to calculate the next service if that column is empty','10.06.2025'],['Next service','','DD.MM.YYYY or YYYY-MM-DD','10.06.2026'],['Status','','In service / Faulty / Retired','In service'],['Note','','Anything else',''],[],['Extra columns are fine: you can keep them as extra info during the import.']]};
+  const name=(kind==='stock'?'stock':'devices')+'-import-template';
+  if(fmt==='csv'){download(name+'.csv',toCsv([S.h]),'text/csv');return}
+  download(name+'.xlsx',Sheet.writeXlsx([{name:kind==='stock'?'Stock':'Devices',rows:[S.h],widths:S.w},{name:'How to fill in',rows:S.help,widths:[26,14,60,22]}]),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+}
+$('impTplX').onclick=()=>template(imp.kind,'xlsx');
+$('impTplC').onclick=()=>template(imp.kind,'csv');
 
 /* ================= TEAM ================= */
 const ROLE={pending:'Pending',tech:'Technician',admin:'Admin'};
