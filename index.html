@@ -145,6 +145,14 @@ summary{font-weight:600;font-size:17px;cursor:pointer}
 .tabs button.on{background:var(--g);color:#fff}
 .tabs svg{width:20px;height:20px;flex:none}
 .tabs .s{display:none}
+.bsel{display:flex;gap:2px;padding:3px;border:1px solid #4a413e;border-radius:12px;flex:none}
+.bsel button{border:0;background:none;color:#cfc6c2;min-height:34px;padding:4px 12px;border-radius:9px;font-size:13px;font-weight:700;letter-spacing:.02em}
+.bsel button:hover{color:#fff;background:var(--dark2)}
+.bsel button.on{background:#faf8f7;color:#1b1716}
+.bsel .one{color:#faf8f7;font-size:13px;font-weight:700;padding:6px 10px}
+.bb{font-size:11px;padding:1px 7px;border-radius:99px;font-weight:700;letter-spacing:.02em;vertical-align:1px;background:var(--soft);border:1px solid var(--line)}
+.bb.DI{background:var(--gs);color:var(--gt);border-color:transparent}
+.bchk{display:flex;gap:12px;flex-wrap:wrap}.bchk label{display:flex;gap:6px;align-items:center;font-size:14px}
 .who{color:#cfc6c2;font-size:14px;display:flex;gap:10px;align-items:center}
 .who button{min-height:34px;padding:4px 12px;font-size:13px;background:transparent;color:#faf8f7;border-color:#4a413e}
 .who button:hover{border-color:#cfc6c2}
@@ -302,6 +310,7 @@ tr.zero td{opacity:.5}
 <div id="vApp" hidden>
   <div class="bar"><div class="in">
     <span class="brand"><img src="brand/asteria-logo-light-text.svg" alt="asteria"><span>Service Tool</span></span>
+    <div class="bsel" id="bsel" role="tablist" aria-label="Bereich" hidden></div>
     <nav class="tabs" id="tabs" aria-label="Sections">
       <button type="button" data-t="stock" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2M8 8v8M11 8v8M14 8v8M17 8v8"/></svg><span class="l">Stock count</span><span class="s">Stock</span></button>
       <button type="button" data-t="dev"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18v3h3l6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/></svg><span class="l">Devices & service</span><span class="s">Devices</span></button>
@@ -344,6 +353,7 @@ tr.zero td{opacity:.5}
         <div class="fld"><span class="ai">(17)</span><input id="fExp" type="date" aria-label="Expiry date"></div>
         <div class="fld"><span class="ai">(21)</span><input id="fSer" placeholder="Serial no (if any)"></div>
         <div class="fld"><span class="ai">Qty</span><div class="qty"><button type="button" data-q="-1" aria-label="Decrease">−</button><input id="fQty" type="number" min="1" value="1" inputmode="numeric"><button type="button" data-q="1" aria-label="Increase">+</button></div></div>
+        <div class="fld" id="fBerL" hidden><span class="ai">Bereich</span><select id="fBer"></select></div>
         <div class="fld"><span class="ai">Note</span><input id="fNote" placeholder="e.g. box damaged, opened"></div>
         <p class="code" id="fRaw"></p>
         <div class="row"><button class="pri" type="submit">Add to count</button><button type="button" id="cancelBtn">Cancel</button></div>
@@ -411,6 +421,7 @@ tr.zero td{opacity:.5}
         <label>Service interval (months)<input id="dInt" type="number" min="1" inputmode="numeric" placeholder="e.g. 12"></label>
         <label>Next service<input id="dNext" type="date"></label>
         <label>Status<select id="dStat"><option value="active">In service</option><option value="in_repair">Faulty / in repair</option><option value="retired">Retired</option></select></label>
+        <label id="dBerL" hidden>Bereich<select id="dBer"></select></label>
         <label class="wide">Note<input id="dNote"></label>
         <div class="wide dextra" id="dExtra" hidden></div>
         <div class="row wide"><button class="pri" type="submit" id="dSave">Save device</button><button type="button" id="dDel" hidden>Delete device</button></div>
@@ -443,8 +454,8 @@ tr.zero td{opacity:.5}
     <h1>Team & backup</h1>
     <div class="sect" id="teamBox" hidden>
       <h2>Team</h2>
-      <p class="sub">New sign-ups appear here as "Pending". Technicians count stock and add service records and protocols. Admins can also delete and manage the team.</p>
-      <div class="scroll"><table><thead><tr><th>Name</th><th>Role</th></tr></thead><tbody id="team"></tbody></table></div>
+      <p class="sub">New sign-ups appear here as "Pending". Technicians count stock and add service records and protocols. Admins can also delete and manage the team. Technicians only see the Bereiche (CVI / DI) ticked for them; admins see both.</p>
+      <div class="scroll"><table><thead><tr><th>Name</th><th>Role</th><th id="teamBH" hidden>Bereiche</th></tr></thead><tbody id="team"></tbody></table></div>
     </div>
     <div class="sect">
       <h2>Export and backup</h2>
@@ -493,6 +504,7 @@ tr.zero td{opacity:.5}
     <div class="impopts">
       <label id="impSheetL">Worksheet<select id="impSheet"></select></label>
       <label>Column titles are in<select id="impHdr"></select></label>
+      <label id="impBerL" hidden>Import into Bereich<select id="impBer"></select></label>
       <label><span id="impDefL">Default</span><input id="impDef" placeholder="optional"></label>
     </div>
     <h2 style="font-size:16px">Which column holds what?</h2>
