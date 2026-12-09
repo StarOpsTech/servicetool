@@ -14,6 +14,31 @@ const sb=window.supabase.createClient(CFG.url,CFG.key,{auth:{persistSession:true
 
 let me=null,role='',people={},stock=[],products={},devices=[],lastAct=null,pending=null;
 
+/* ================= BEREICH (CVI / DI) ================= */
+// HASB: the database has the Bereich columns (migrations/2026-12-09-bereich.sql). Without them the app works as before.
+const BER=['CVI','DI'];
+let HASB=false,myB=BER.slice(),selB='all';
+const inB=x=>!HASB||selB==='all'||x.bereich===selB;
+const newB=()=>{if(selB!=='all')return selB;let l='';try{l=localStorage.getItem('inv.lastB')||''}catch(e){}return myB.includes(l)?l:myB[0]};
+const bTag=x=>HASB&&selB==='all'&&x.bereich?' <span class="bb '+esc(x.bereich)+'">'+esc(x.bereich)+'</span>':'';
+const bOpts=v=>myB.map(b=>'<option'+(b===v?' selected':'')+'>'+b+'</option>').join('');
+function setupB(p){
+  HASB=!!p&&Array.isArray(p.bereiche);
+  myB=role==='admin'||!HASB?BER.slice():BER.filter(b=>p.bereiche.includes(b));if(!myB.length)myB=BER.slice();
+  let s='';try{s=localStorage.getItem('inv.bereich')||''}catch(e){}
+  selB=myB.length===1?myB[0]:(myB.includes(s)||s==='all'?s:'all');
+  ['fBerL','dBerL','impBerL'].forEach(id=>show(id,HASB&&myB.length>1));show('teamBH',HASB);
+  renderBsel();
+}
+function renderBsel(){
+  show('bsel',HASB);if(!HASB)return;
+  $('bsel').innerHTML=myB.length===1?'<span class="one">'+esc(myB[0])+'</span>':myB.concat('all').map(b=>'<button type="button" role="tab" data-b="'+b+'" aria-selected="'+(b===selB)+'" class="'+(b===selB?'on':'')+'">'+(b==='all'?'All':b)+'</button>').join('');
+}
+$('bsel').onclick=e=>{const b=e.target.closest('button[data-b]');if(!b||b.dataset.b===selB)return;selB=b.dataset.b;
+  try{localStorage.setItem('inv.bereich',selB);if(selB!=='all')localStorage.setItem('inv.lastB',selB)}catch(e){}
+  renderBsel();hideCard();pending=null;closeOut();lastAct=null;$('undoBtn').disabled=true;say('');
+  if(cur&&!inB(cur))$('devBack').onclick();renderStock();renderDevices()};
+
 /* ================= AUTH ================= */
 let signup=false;
 $('aSwitch').onclick=()=>{signup=!signup;$('aName').hidden=!signup;$('aName').required=signup;$('aGo').textContent=signup?'Sign up':'Sign in';$('aSwitch').textContent=signup?'Have an account? Sign in':'No account yet? Sign up';$('aPass').autocomplete=signup?'new-password':'current-password';sayIn('aMsg','')};
@@ -35,12 +60,13 @@ async function boot(){
   if(pe){show('vAuth',true);sayIn('aMsg','Could not load your profile: '+pe.message,'err');return}
   role=p?.role||'pending';
   if(role==='pending'){show('vPending',true);return}
+  setupB(p);
   $('me').textContent=(p.full_name||me.email)+(role==='admin'?' · admin':'');$('myName').value=p.full_name||'';
   show('vApp',true);show('teamBox',role==='admin');show('impBox',role==='admin');show('impStock',role==='admin');show('impDev',role==='admin');
   await Promise.all([loadPeople(),loadStock(),loadProducts(),loadDevices()]);loadImports();
   live();
 }
-async function loadPeople(){const {data}=await sb.from('profiles').select('id,full_name,role').order('full_name');people={};(data||[]).forEach(p=>people[p.id]=p);renderTeam()}
+async function loadPeople(){const {data}=await sb.from('profiles').select('id,full_name,role'+(HASB?',bereiche':'')).order('full_name');people={};(data||[]).forEach(p=>people[p.id]=p);renderTeam()}
 const who=id=>people[id]?.full_name||'';
 
 /* ================= TABS ================= */
@@ -127,7 +153,7 @@ async function loadProducts(){const {data}=await fetchAll(()=>sb.from('products'
 const loc=()=>$('loc').value.trim();
 function openCard(p,title){
   pending=p;$('card').hidden=false;$('inBg').hidden=false;$('cardTitle').textContent=title;
-  $('fName').value=p.name||products[p.gtin]||'';$('fGtin').value=p.gtin||'';$('fLot').value=p.lot||'';$('fExp').value=p.exp||'';$('fSer').value=p.serial||'';$('fQty').value=1;$('fNote').value='';
+  $('fName').value=p.name||products[p.gtin]||'';$('fGtin').value=p.gtin||'';$('fLot').value=p.lot||'';$('fExp').value=p.exp||'';$('fSer').value=p.serial||'';$('fQty').value=1;$('fNote').value='';$('fBer').innerHTML=bOpts(p.bereich||newB());
   $('fRaw').textContent=p.raw?'Scanned code: '+p.raw.replace(/\u001d/g,'‹GS›')+(p.kind?' ('+p.kind+')':''):'';
   if(!$('fName').value)$('fName').focus();
 }
@@ -143,35 +169,38 @@ function handleCode(text){
 }
 async function commit(p,qty,note){
   if(!(p.gtin||'').trim()&&!(p.name||'').trim()){say('Product name or code is required.','err');return false}
-  const before=stock.find(x=>x.location.toLowerCase()===(p.loc||'').toLowerCase()&&x.gtin===(p.gtin||'').trim()&&x.lot===(p.lot||'').trim()&&(x.expiry||'')===(p.exp||'')&&(x.gtin||x.name.toLowerCase()===(p.name||'').trim().toLowerCase()));
-  const {data,error}=await sb.rpc('add_stock',{p_location:p.loc||'',p_name:(p.name||'').trim(),p_gtin:(p.gtin||'').trim(),p_lot:(p.lot||'').trim(),p_expiry:p.exp||null,p_serial:(p.serial||'').trim(),p_qty:qty,p_note:note||''});
-  if(error){say(error.message.includes('DUPLICATE_SERIAL')?'Serial number ('+p.serial+') was already counted. Not added twice.':'Could not save: '+error.message,error.message.includes('DUPLICATE')?'warn':'err');return false}
+  const b=p.bereich||newB();
+  const before=stock.find(x=>(!HASB||x.bereich===b)&&x.location.toLowerCase()===(p.loc||'').toLowerCase()&&x.gtin===(p.gtin||'').trim()&&x.lot===(p.lot||'').trim()&&(x.expiry||'')===(p.exp||'')&&(x.gtin||x.name.toLowerCase()===(p.name||'').trim().toLowerCase()));
+  const {data,error}=await sb.rpc('add_stock',{p_location:p.loc||'',p_name:(p.name||'').trim(),p_gtin:(p.gtin||'').trim(),p_lot:(p.lot||'').trim(),p_expiry:p.exp||null,p_serial:(p.serial||'').trim(),p_qty:qty,p_note:note||'',...(HASB?{p_bereich:b}:{})});
+  if(error){say(error.message.includes('DUPLICATE_SERIAL')?'Serial number ('+p.serial+') was already counted. Not added twice.':error.message.includes('BEREICH_NOT_ALLOWED')?'You are not allowed to add items to '+b+'.':'Could not save: '+error.message,error.message.includes('DUPLICATE')?'warn':'err');return false}
   const row=Array.isArray(data)?data[0]:data;
   if(p.gtin&&p.name)products[p.gtin]=p.name.trim();
   lastAct={id:row.id,before:before?{...before}:null};$('undoBtn').disabled=false;
-  say('Added: '+(row.name||row.gtin)+' · '+(row.location||'no location')+' · total '+row.qty);
+  say('Added: '+(row.name||row.gtin)+' · '+(row.location||'no location')+(HASB?' · '+row.bereich:'')+' · total '+row.qty);
   loadStock();return true;
 }
 function expClass(e){if(!e)return'';const d=new Date(e+'T00:00'),t=new Date();t.setHours(0,0,0,0);if(d<t)return'bad';const s=new Date(t);s.setMonth(s.getMonth()+6);return d<=s?'soon':'ok'}
 function renderStock(){
-  $('sRows').textContent=stock.length;$('sQty').textContent=stock.reduce((s,x)=>s+(+x.qty||0),0);
-  $('sExp').textContent=stock.filter(x=>['bad','soon'].includes(expClass(x.expiry))).length;
-  $('locs').innerHTML=[...new Set(stock.map(x=>x.location).filter(Boolean))].map(x=>'<option value="'+esc(x)+'">').join('');
+  const vis=stock.filter(inB);
+  $('sRows').textContent=vis.length;$('sQty').textContent=vis.reduce((s,x)=>s+(+x.qty||0),0);
+  $('sExp').textContent=vis.filter(x=>['bad','soon'].includes(expClass(x.expiry))).length;
+  $('locs').innerHTML=[...new Set(vis.map(x=>x.location).filter(Boolean))].map(x=>'<option value="'+esc(x)+'">').join('');
   const q=$('q').value.trim().toLocaleLowerCase();
-  const rows=q?stock.filter(x=>[x.name,x.gtin,x.lot,x.location,x.note,who(x.counted_by),...Object.values(x.extra||{})].join(' ').toLocaleLowerCase().includes(q)):stock;
-  if(!stock.length){$('list').innerHTML='<div class="empty"><b>Nothing counted yet.</b><br>Enter a location above and scan the first barcode.</div>';return}
+  const rows=q?vis.filter(x=>[x.name,x.gtin,x.lot,x.location,x.note,who(x.counted_by),...Object.values(x.extra||{})].join(' ').toLocaleLowerCase().includes(q)):vis;
+  if(!vis.length){$('list').innerHTML='<div class="empty"><b>Nothing counted yet'+(HASB&&selB!=='all'?' in '+esc(selB):'')+'.</b><br>Enter a location above and scan the first barcode.</div>';return}
   if(!rows.length){$('list').innerHTML='<div class="empty">No rows match the search.</div>';return}
   const adm=role==='admin';
   $('list').innerHTML='<div class="scroll"><table class="stack"><thead><tr><th>Product</th><th>Location</th><th>Lot</th><th>Expiry</th><th style="text-align:right">Qty</th><th></th></tr></thead><tbody>'+rows.map(x=>{
     const ec=expClass(x.expiry);
-    return '<tr'+(+x.qty?'':' class="zero"')+'><td class="full"><span class="nm">'+esc(x.name||'Unnamed product')+'</span><div class="code">'+esc(x.gtin)+(x.serials?.length?' · serial: '+esc(x.serials.join(', ')):'')+'</div>'+(x.note?'<div class="code">Note: '+esc(x.note)+'</div>':'')+(x.extra&&Object.keys(x.extra).length?'<div class="code">'+esc(Object.entries(x.extra).map(([k,v])=>k+': '+v).join(' · '))+'</div>':'')+'<div class="code">'+esc(who(x.counted_by))+' · '+esc(fmtDate(x.updated_at))+'</div></td>'
+    return '<tr'+(+x.qty?'':' class="zero"')+'><td class="full"><span class="nm">'+esc(x.name||'Unnamed product')+'</span>'+bTag(x)+'<div class="code">'+esc(x.gtin)+(x.serials?.length?' · serial: '+esc(x.serials.join(', ')):'')+'</div>'+(x.note?'<div class="code">Note: '+esc(x.note)+'</div>':'')+(x.extra&&Object.keys(x.extra).length?'<div class="code">'+esc(Object.entries(x.extra).map(([k,v])=>k+': '+v).join(' · '))+'</div>':'')+'<div class="code">'+esc(who(x.counted_by))+' · '+esc(fmtDate(x.updated_at))+'</div></td>'
     +'<td>'+esc(x.location||'–')+'</td><td class="code">'+esc(x.lot||'–')+'</td><td>'+(x.expiry?'<span class="exp '+ec+'">'+fmtDate(x.expiry)+'</span>':'–')+'</td>'
     +'<td class="n">'+esc(x.qty)+'</td><td><div class="act"><button data-a="m" data-id="'+esc(x.id)+'" aria-label="Decrease by one">−1</button><button data-a="p" data-id="'+esc(x.id)+'" aria-label="Increase by one">+1</button>'+(adm?'<button data-a="d" data-id="'+esc(x.id)+'">Delete</button>':'')+'</div></td></tr>'}).join('')+'</tbody></table></div>';
 }
 $('kbForm').onsubmit=e=>{e.preventDefault();const v=$('kb').value;$('kb').value='';if(v.trim())scanned(v)};
 $('manualBtn').onclick=()=>openCard({loc:loc()},'Manual entry');
 $('card').onsubmit=async e=>{e.preventDefault();if(!pending)return;
-  const p={...pending,loc:loc(),name:$('fName').value,gtin:$('fGtin').value.trim(),lot:$('fLot').value,exp:$('fExp').value,serial:$('fSer').value};
+  const p={...pending,loc:loc(),name:$('fName').value,gtin:$('fGtin').value.trim(),lot:$('fLot').value,exp:$('fExp').value,serial:$('fSer').value,bereich:HASB&&myB.length>1?$('fBer').value:newB()};
+  if(HASB&&selB==='all')try{localStorage.setItem('inv.lastB',p.bereich)}catch(e){}
   if(await commit(p,Math.max(1,parseInt($('fQty').value)||1),$('fNote').value.trim())){hideCard();pending=null}};
 $('cancelBtn').onclick=()=>{hideCard();pending=null;say('')};
 $('card').addEventListener('click',e=>{const b=e.target.closest('[data-q]');if(!b)return;$('fQty').value=Math.max(1,(parseInt($('fQty').value)||1)+ +b.dataset.q)});
@@ -190,7 +219,7 @@ $('mode').onclick=e=>{const b=e.target.closest('button[data-m]');if(!b)return;mo
   $('scanBtn').setAttribute('aria-label',out?'Open camera and scan an item to take out of stock':'Open camera and scan barcode');
   hideCard();pending=null;closeOut();say('')};
 function outMatches(p){
-  let m=stock.filter(x=>(+x.qty||0)>0);
+  let m=stock.filter(x=>(+x.qty||0)>0&&inB(x));
   if(p.serial){const s=m.filter(x=>(x.serials||[]).includes(p.serial));if(s.length)return s}
   m=m.filter(x=>x.gtin===p.gtin||(!p.gtin&&x.gtin===p.raw));
   if(p.lot)m=m.filter(x=>x.lot===p.lot);
@@ -200,11 +229,11 @@ function outMatches(p){
   return m.sort((a,b)=>(a.expiry||'9999').localeCompare(b.expiry||'9999'));
 }
 const rowLabel=x=>(x.name||x.gtin||'Unnamed product');
-function rowInfo(x){return [x.location||'no location',x.lot?'lot '+x.lot:'',x.expiry?'exp. '+fmtDate(x.expiry):'',x.serials?.length?'serial '+x.serials.join(', '):''].filter(Boolean).join(' · ')}
+function rowInfo(x){return [HASB&&selB==='all'?x.bereich:'',x.location||'no location',x.lot?'lot '+x.lot:'',x.expiry?'exp. '+fmtDate(x.expiry):'',x.serials?.length?'serial '+x.serials.join(', '):''].filter(Boolean).join(' · ')}
 function handleOut(text){
   const p=parseCode(text);if(!p.raw){say('The code looks empty.','err');return false}
   const m=outMatches(p);
-  if(!m.length){const nm=products[p.gtin]||p.gtin||p.raw;say('Not in stock: '+nm+(p.lot?' · lot '+p.lot:'')+(p.serial?' · serial '+p.serial:''),'err');return true}
+  if(!m.length){const nm=products[p.gtin]||p.gtin||p.raw;say('Not in stock'+(HASB&&selB!=='all'?' in '+selB:'')+': '+nm+(p.lot?' · lot '+p.lot:'')+(p.serial?' · serial '+p.serial:''),'err');return true}
   if(m.length===1&&$('auto').checked){takeOut(m[0],1,p.serial);return true}
   openOut(p,m);return false;
 }
@@ -249,13 +278,14 @@ function download(name,data,type){const a=document.createElement('a');a.href=URL
 const KIND={maintenance:'Scheduled maintenance',repair:'Fault / repair',calibration:'Calibration',inspection:'Safety inspection',installation:'Installation'};
 const RES={ok:'Passed',limited:'Limited use',failed:'Not fit for use'};
 const STAT={active:'In service',in_repair:'Faulty / in repair',retired:'Retired'};
-$('csvBtn').onclick=()=>{if(!stock.length){say('Nothing to export.','warn');return}download('stock-'+today()+'.csv',toCsv([['Location','Product name','GTIN / code','Lot','Expiry','Serial no','Qty','Note','Counted by','Last updated']].concat(stock.map(x=>[x.location,x.name,x.gtin,x.lot,x.expiry,(x.serials||[]).join(', '),x.qty,x.note,who(x.counted_by),String(x.updated_at||'').slice(0,16).replace('T',' ')]))),'text/csv')};
-$('sumBtn').onclick=()=>{if(!stock.length){say('Nothing to export.','warn');return}const m={};stock.forEach(x=>{const k=x.gtin||x.name;m[k]=m[k]||{name:x.name,gtin:x.gtin,qty:0,locs:new Set(),exp:''};m[k].qty+=+x.qty||0;if(x.location)m[k].locs.add(x.location);if(x.expiry&&(!m[k].exp||x.expiry<m[k].exp))m[k].exp=x.expiry});
-  download('stock-totals-'+today()+'.csv',toCsv([['Product name','GTIN / code','Total qty','Earliest expiry','Locations']].concat(Object.values(m).map(v=>[v.name,v.gtin,v.qty,v.exp,[...v.locs].join(', ')]))),'text/csv')};
-$('xDev').onclick=()=>download('devices-'+today()+'.csv',toCsv([['Device','Manufacturer','Serial no','GTIN','Customer / site','Department / room','Installation','Service interval (months)','Next service','Status','Note']].concat(devices.map(d=>[d.name,d.manufacturer,d.serial,d.gtin,d.site,d.room,d.installed_on,d.service_interval_months,d.next_service_on,STAT[d.status]||d.status,d.note]))),'text/csv');
+const bSuf=()=>HASB&&selB!=='all'?'-'+selB:'';
+$('csvBtn').onclick=()=>{const vis=stock.filter(inB);if(!vis.length){say('Nothing to export.','warn');return}download('stock'+bSuf()+'-'+today()+'.csv',toCsv([[...(HASB?['Bereich']:[]),'Location','Product name','GTIN / code','Lot','Expiry','Serial no','Qty','Note','Counted by','Last updated']].concat(vis.map(x=>[...(HASB?[x.bereich]:[]),x.location,x.name,x.gtin,x.lot,x.expiry,(x.serials||[]).join(', '),x.qty,x.note,who(x.counted_by),String(x.updated_at||'').slice(0,16).replace('T',' ')]))),'text/csv')};
+$('sumBtn').onclick=()=>{const vis=stock.filter(inB);if(!vis.length){say('Nothing to export.','warn');return}const m={};vis.forEach(x=>{const k=x.gtin||x.name;m[k]=m[k]||{name:x.name,gtin:x.gtin,qty:0,locs:new Set(),exp:''};m[k].qty+=+x.qty||0;if(x.location)m[k].locs.add(x.location);if(x.expiry&&(!m[k].exp||x.expiry<m[k].exp))m[k].exp=x.expiry});
+  download('stock-totals'+bSuf()+'-'+today()+'.csv',toCsv([['Product name','GTIN / code','Total qty','Earliest expiry','Locations']].concat(Object.values(m).map(v=>[v.name,v.gtin,v.qty,v.exp,[...v.locs].join(', ')]))),'text/csv')};
+$('xDev').onclick=()=>download('devices'+bSuf()+'-'+today()+'.csv',toCsv([[...(HASB?['Bereich']:[]),'Device','Manufacturer','Serial no','GTIN','Customer / site','Department / room','Installation','Service interval (months)','Next service','Status','Note']].concat(devices.filter(inB).map(d=>[...(HASB?[d.bereich]:[]),d.name,d.manufacturer,d.serial,d.gtin,d.site,d.room,d.installed_on,d.service_interval_months,d.next_service_on,STAT[d.status]||d.status,d.note]))),'text/csv');
 $('xRec').onclick=async()=>{sayIn('xMsg','Preparing…');const {data,error}=await sb.from('service_records').select('*').order('done_on',{ascending:false}).limit(20000);if(error){sayIn('xMsg',error.message,'err');return}
-  const dm={};devices.forEach(d=>dm[d.id]=d);
-  download('service-records-'+today()+'.csv',toCsv([['Date','Device','Serial no','Customer / site','Work type','Result','Work done','Technician','Next service']].concat(data.map(r=>{const d=dm[r.device_id]||{};return [r.done_on,d.name,d.serial,d.site,KIND[r.kind]||r.kind,RES[r.result]||r.result,r.summary,who(r.technician),r.next_service_on]}))),'text/csv');sayIn('xMsg','')};
+  const dm={};devices.filter(inB).forEach(d=>dm[d.id]=d);
+  download('service-records'+bSuf()+'-'+today()+'.csv',toCsv([[...(HASB?['Bereich']:[]),'Date','Device','Serial no','Customer / site','Work type','Result','Work done','Technician','Next service']].concat(data.filter(r=>dm[r.device_id]).map(r=>{const d=dm[r.device_id];return [...(HASB?[d.bereich]:[]),r.done_on,d.name,d.serial,d.site,KIND[r.kind]||r.kind,RES[r.result]||r.result,r.summary,who(r.technician),r.next_service_on]}))),'text/csv');sayIn('xMsg','')};
 $('xAll').onclick=async()=>{sayIn('xMsg','Preparing backup…');const out={created:new Date().toISOString()};
   for(const t of ['profiles','products','stock_items','devices','service_records','service_files']){const {data,error}=await sb.from(t).select('*').limit(50000);if(error){sayIn('xMsg',t+': '+error.message,'err');return}out[t]=data}
   download('full-backup-'+today()+'.json',JSON.stringify(out,null,1),'application/json');
@@ -314,15 +344,15 @@ let dFilter='all',cur=null,newFiles=[];
 async function loadDevices(){const {data,error}=await fetchAll(()=>sb.from('devices').select('*').order('next_service_on',{ascending:true,nullsFirst:false}).order('id'));if(error){sayIn('dMsg','Could not load devices: '+error.message,'err');return}devices=data;renderDevices()}
 function dueClass(d){if(!d||d.status==='retired')return'';const t=today();if(d.next_service_on<t)return'bad';return d.next_service_on<=addMonths(t,1)?'soon':'ok'}
 function renderDevices(){
-  const act=devices.filter(d=>d.status!=='retired');
+  const vis=devices.filter(inB),act=vis.filter(d=>d.status!=='retired');
   $('dAll').textContent=act.length;$('dSoon').textContent=act.filter(d=>dueClass(d)==='soon').length;$('dLate').textContent=act.filter(d=>dueClass(d)==='bad').length;
-  $('sites').innerHTML=[...new Set(devices.map(d=>d.site).filter(Boolean))].map(x=>'<option value="'+esc(x)+'">').join('');
+  $('sites').innerHTML=[...new Set(vis.map(d=>d.site).filter(Boolean))].map(x=>'<option value="'+esc(x)+'">').join('');
   const q=$('dq').value.trim().toLocaleLowerCase();
-  let rows=devices.filter(d=>!q||[d.name,d.manufacturer,d.serial,d.gtin,d.site,d.room,...Object.values(d.extra||{})].join(' ').toLocaleLowerCase().includes(q));
+  let rows=vis.filter(d=>!q||[d.name,d.manufacturer,d.serial,d.gtin,d.site,d.room,...Object.values(d.extra||{})].join(' ').toLocaleLowerCase().includes(q));
   if(dFilter==='soon')rows=rows.filter(d=>dueClass(d)==='soon');if(dFilter==='late')rows=rows.filter(d=>dueClass(d)==='bad');if(dFilter==='repair')rows=rows.filter(d=>d.status==='in_repair');
-  if(!devices.length){$('dList').innerHTML='<div class="empty"><b>No devices yet.</b><br>Scan a device barcode or press "Add new device".</div>';return}
+  if(!vis.length){$('dList').innerHTML='<div class="empty"><b>No devices yet'+(HASB&&selB!=='all'?' in '+esc(selB):'')+'.</b><br>Scan a device barcode or press "Add new device".</div>';return}
   if(!rows.length){$('dList').innerHTML='<div class="empty">No devices match this filter.</div>';return}
-  $('dList').innerHTML=rows.map(d=>{const c=dueClass(d);return '<div class="dev" data-id="'+esc(d.id)+'" role="button" tabindex="0"><div><span class="nm">'+esc(d.name)+'</span>'+(d.status==='in_repair'?' <span class="badge" style="color:var(--red)">Faulty</span>':d.status==='retired'?' <span class="badge">Retired</span>':'')+'<div class="meta">'+esc([d.site,d.room].filter(Boolean).join(' · ')||'No location set')+'</div><div class="code">'+esc(d.serial?'SN '+d.serial:'')+(d.manufacturer?' · '+esc(d.manufacturer):'')+'</div></div><div style="text-align:right">'+(d.next_service_on?'<span class="exp '+c+'">'+fmtDate(d.next_service_on)+'</span><div class="meta">next service</div>':'<span class="meta">no service date</span>')+'</div></div>'}).join('');
+  $('dList').innerHTML=rows.map(d=>{const c=dueClass(d);return '<div class="dev" data-id="'+esc(d.id)+'" role="button" tabindex="0"><div><span class="nm">'+esc(d.name)+'</span>'+bTag(d)+(d.status==='in_repair'?' <span class="badge" style="color:var(--red)">Faulty</span>':d.status==='retired'?' <span class="badge">Retired</span>':'')+'<div class="meta">'+esc([d.site,d.room].filter(Boolean).join(' · ')||'No location set')+'</div><div class="code">'+esc(d.serial?'SN '+d.serial:'')+(d.manufacturer?' · '+esc(d.manufacturer):'')+'</div></div><div style="text-align:right">'+(d.next_service_on?'<span class="exp '+c+'">'+fmtDate(d.next_service_on)+'</span><div class="meta">next service</div>':'<span class="meta">no service date</span>')+'</div></div>'}).join('');
 }
 $('dq').oninput=renderDevices;
 $('dChips').onclick=e=>{const b=e.target.closest('button[data-f]');if(!b)return;dFilter=b.dataset.f;document.querySelectorAll('#dChips button').forEach(x=>x.classList.toggle('on',x===b));renderDevices()};
@@ -341,9 +371,9 @@ function handleDeviceCode(text){
 function openDevice(d,pre){
   cur=d;show('devList',false);show('devDetail',true);scrollTo(0,0);
   const v=d||pre||{};
-  $('ddTitle').textContent=d?d.name:'New device';$('ddSub').textContent=d?[d.site,d.room].filter(Boolean).join(' · '):'Fill in the details and save; then you can add service records.';
+  $('ddTitle').textContent=d?d.name:'New device';$('ddSub').textContent=d?[HASB?d.bereich:'',d.site,d.room].filter(Boolean).join(' · '):'Fill in the details and save; then you can add service records.';
   $('dName').value=v.name||'';$('dMan').value=v.manufacturer||'';$('dSer').value=v.serial||'';$('dGtin').value=v.gtin||'';$('dSite').value=v.site||'';$('dRoom').value=v.room||'';
-  $('dInst').value=v.installed_on||'';$('dInt').value=v.service_interval_months||'';$('dNext').value=v.next_service_on||'';$('dStat').value=v.status||'active';$('dNote').value=v.note||'';
+  $('dInst').value=v.installed_on||'';$('dInt').value=v.service_interval_months||'';$('dNext').value=v.next_service_on||'';$('dStat').value=v.status||'active';$('dNote').value=v.note||'';$('dBer').innerHTML=bOpts(v.bereich||newB());
   const ex=Object.entries(v.extra||{});$('dExtra').hidden=!ex.length;$('dExtra').innerHTML=ex.length?'<b>From the customer list</b><dl>'+ex.map(([k,x])=>'<dt>'+esc(k)+'</dt><dd>'+esc(x)+'</dd>').join('')+'</dl>':'';
   $('dSave').textContent=d?'Save changes':'Save device';show('dDel',!!d&&role==='admin');show('histBox',!!d);show('recForm',false);
   if(d)loadRecords();else $('dName').focus();
@@ -352,6 +382,7 @@ $('devBack').onclick=()=>{cur=null;show('devDetail',false);show('devList',true);
 $('devForm').onsubmit=async e=>{e.preventDefault();
   const row={name:$('dName').value.trim(),manufacturer:$('dMan').value.trim(),serial:$('dSer').value.trim(),gtin:$('dGtin').value.trim(),site:$('dSite').value.trim(),room:$('dRoom').value.trim(),
     installed_on:$('dInst').value||null,service_interval_months:parseInt($('dInt').value)||null,next_service_on:$('dNext').value||null,status:$('dStat').value,note:$('dNote').value.trim()};
+  if(HASB)row.bereich=myB.length>1?$('dBer').value:(cur?.bereich||newB());
   if(!row.next_service_on&&row.installed_on&&row.service_interval_months)row.next_service_on=addMonths(row.installed_on,row.service_interval_months);
   const r=cur?await sb.from('devices').update(row).eq('id',cur.id).select().single():await sb.from('devices').insert(row).select().single();
   if(r.error){sayIn('dMsg',r.error.message.includes('devices_gtin_serial')?'A device with this serial number already exists.':'Could not save: '+r.error.message,'err');show('devList',true);show('devDetail',false);return}
@@ -422,7 +453,7 @@ const IMPF={
     {k:'note',l:'Note',syn:['note','notes','comment','remark','remarks','bemerkung','bemerkungen','kommentar','notiz','hinweis','not','notlar','aciklama']}]}
 };
 Object.values(IMPF).forEach(K=>K.fields.forEach(f=>{f.syn=[...new Set([nrm(f.l),...f.syn.map(nrm)])]}));
-const IMP_COLS={stock_items:['id','location','name','gtin','lot','expiry','serials','qty','note','extra'],devices:['id','name','manufacturer','gtin','serial','site','room','installed_on','service_interval_months','next_service_on','status','note','extra']};
+const IMP_COLS={stock_items:['id','bereich','location','name','gtin','lot','expiry','serials','qty','note','extra'],devices:['id','bereich','name','manufacturer','gtin','serial','site','room','installed_on','service_interval_months','next_service_on','status','note','extra']};
 let imp=null;
 
 function scoreHeader(h,f){let best=0;for(const s of f.syn){if(!s)continue;if(h===s)best=Math.max(best,200+s.length);else if((' '+h+' ').includes(' '+s+' '))best=Math.max(best,100+s.length);else if(s.length>=6&&h.includes(s))best=Math.max(best,50+s.length)}return best}
@@ -482,7 +513,7 @@ const sameJ=(a,b)=>JSON.stringify(a??null)===JSON.stringify(b??null);
 const stockKey=r=>[(r.location||'').toLowerCase(),r.gtin||'',r.lot||'',r.expiry||'',r.gtin?'':(r.name||'').toLowerCase()].join('|');
 
 function openImport(kind){
-  imp={kind,step:1,sheets:null,sheet:0,hdrRow:0,map:{},keepExtra:true,def:'',exist:'update',qtyMode:'set',res:null,filter:'all'};
+  imp={kind,step:1,sheets:null,sheet:0,hdrRow:0,map:{},keepExtra:true,def:'',exist:'update',qtyMode:'set',res:null,filter:'all',b:newB()};$('impBer').innerHTML=bOpts(imp.b);
   $('impTitle').textContent=IMPF[kind].title;$('impFile').value='';sayIn('impMsg','');
   $('impTplHelp').textContent=kind==='stock'?'Columns: location, product name, GTIN, lot, expiry, serial numbers, quantity, note.':'Columns: device, manufacturer, serial no, GTIN, customer / site, room, installed on, service interval, last / next service, status, note.';
   $('imp').hidden=false;impStep(1);
@@ -535,6 +566,7 @@ $('impMap').onchange=e=>{const s=e.target.closest('select[data-k]');if(!s)return
 $('impSheet').onchange=e=>{imp.sheet=+e.target.value;impPrepSheet()};
 $('impHdr').onchange=e=>{imp.hdrRow=+e.target.value;impPrepSheet(true)};
 $('impExtra').onchange=e=>imp.keepExtra=e.target.checked;
+$('impBer').onchange=e=>imp.b=e.target.value;
 $('impDef').oninput=e=>imp.def=e.target.value.trim();
 $('impBack2').onclick=()=>impStep(1);
 $('impBack3').onclick=()=>impStep(2);
@@ -551,8 +583,9 @@ function impAnalyze(){
   const K=IMPF[imp.kind],m=imp.map,rows=imp.sheets[imp.sheet].rows,used=new Set(Object.values(m).filter(i=>i>=0));
   const out=[],seen={};
   const existing={};
-  if(imp.kind==='stock')stock.forEach(x=>existing[stockKey({...x,expiry:x.expiry||''})]=x);
-  const devIdx={};if(imp.kind==='devices')devices.forEach(d=>{const k=d.serial?'s|'+d.serial.toLowerCase():'n|'+[d.name,d.site,d.room].map(x=>(x||'').toLowerCase()).join('|');(devIdx[k]=devIdx[k]||[]).push(d)});
+  const sameB=x=>!HASB||x.bereich===imp.b;
+  if(imp.kind==='stock')stock.filter(sameB).forEach(x=>existing[stockKey({...x,expiry:x.expiry||''})]=x);
+  const devIdx={};if(imp.kind==='devices')devices.filter(sameB).forEach(d=>{const k=d.serial?'s|'+d.serial.toLowerCase():'n|'+[d.name,d.site,d.room].map(x=>(x||'').toLowerCase()).join('|');(devIdx[k]=devIdx[k]||[]).push(d)});
   for(let ri=imp.hdrRow+1;ri<rows.length;ri++){
     const r=rows[ri]||[];if(!r.some(Boolean))continue;
     const v=k=>m[k]>=0?String(r[m[k]]??'').trim():'';
@@ -560,7 +593,7 @@ function impAnalyze(){
     const extra={};
     if(imp.keepExtra)for(let c=0;c<r.length;c++)if(!used.has(c)&&r[c])extra[imp.hdr[c]||'Column '+colL(c)]=r[c];
     if(imp.kind==='stock'){
-      const rec={location:v('location')||imp.def,name:v('name'),gtin:normGtin(v('gtin')),lot:v('lot'),expiry:null,serials:splitSerials(v('serials')),qty:0,note:v('note'),extra};
+      const rec={...(HASB?{bereich:imp.b}:{}),location:v('location')||imp.def,name:v('name'),gtin:normGtin(v('gtin')),lot:v('lot'),expiry:null,serials:splitSerials(v('serials')),qty:0,note:v('note'),extra};
       if(!rec.name&&rec.gtin&&products[rec.gtin])rec.name=products[rec.gtin];
       const e=v('expiry');if(e){const d=parseDate(e,true);if(d)rec.expiry=d;else{warn('Expiry "'+e+'" not understood, left empty');extra['Expiry (as in file)']=e}}
       const q=v('qty');it.hasQty=!!q||rec.serials.length>0;
@@ -575,7 +608,7 @@ function impAnalyze(){
         else{seen[key]=it;it.ex=existing[key]||null}
       }
     }else{
-      const rec={name:v('name'),manufacturer:v('manufacturer'),serial:v('serial'),gtin:normGtin(v('gtin')),site:v('site')||imp.def,room:v('room'),installed_on:null,service_interval_months:null,next_service_on:null,status:'active',note:v('note'),extra};
+      const rec={...(HASB?{bereich:imp.b}:{}),name:v('name'),manufacturer:v('manufacturer'),serial:v('serial'),gtin:normGtin(v('gtin')),site:v('site')||imp.def,room:v('room'),installed_on:null,service_interval_months:null,next_service_on:null,status:'active',note:v('note'),extra};
       const dt=(k,lbl)=>{const x=v(k);if(!x)return null;const d=parseDate(x,false);if(d)return d;warn(lbl+' "'+x+'" not understood, left empty');extra[lbl+' (as in file)']=x;return null};
       rec.installed_on=dt('installed_on','Installed on');rec.next_service_on=dt('next_service_on','Next service');const last=dt('last_service','Last service');
       if(last)extra['Last service']=fmtDate(last);
@@ -593,7 +626,7 @@ function impAnalyze(){
         const ok=(a,b)=>!a||!b||a===b,sk=s?'s|'+s:key;
         const dup=(seen[sk]||[]).find(f=>!s||ok(f.rec.gtin,rec.gtin));
         if(dup){if(s)err('Same serial number as row '+dup.n);else{it.st='merged';it.msgs.push('Same device as row '+dup.n+' (no serial number), skipped')}}
-        else{(seen[sk]=seen[sk]||[]).push(it);it.ex=(devIdx[sk]||[]).find(d=>!s||ok(d.gtin,rec.gtin))||null}
+        else{(seen[sk]=seen[sk]||[]).push(it);it.ex=(devIdx[sk]||[]).find(d=>!s||ok(d.gtin,rec.gtin))||null;if(!it.ex&&s&&HASB){const o=devices.find(d=>d.bereich!==imp.b&&d.serial.toLowerCase()===s&&ok(d.gtin,rec.gtin));if(o)err('This serial number is already a device in '+o.bereich)}}
       }
     }
     out.push(it);
@@ -647,13 +680,13 @@ $('impGo').onclick=async()=>{
   let im=null,done={c:0,u:0};const undo=[];
   try{
     const mapping={};Object.entries(imp.map).forEach(([k,i])=>{if(i>=0)mapping[imp.hdr[i]||'Column '+colL(i)]=k});
-    const r0=await sb.from('imports').insert({kind:imp.kind,file_name:imp.file,sheet:imp.sheets[imp.sheet].name,mapping,rows_total:res.length}).select().single();
+    const r0=await sb.from('imports').insert({...(HASB?{bereich:imp.b}:{}),kind:imp.kind,file_name:imp.file,sheet:imp.sheets[imp.sheet].name,mapping,rows_total:res.length}).select().single();
     if(r0.error)throw r0.error;im=r0.data;
     await chunked(news,400,async(part,i)=>{sayIn('impMsg3','Saving new rows… '+Math.min(i+part.length,news.length)+' / '+news.length);
       const rows=part.map(it=>{const r={...it.rec,import_id:im.id};delete r.last_service;return r});
       const q=await sb.from(t).insert(rows);if(!q.error)done.c+=part.length;return q});
     await chunked(ups,400,async(part,i)=>{sayIn('impMsg3','Updating existing rows… '+Math.min(i+part.length,ups.length)+' / '+ups.length);
-      const rows=part.map(it=>{const o={};cols.forEach(k=>o[k]=it.ex[k]??(k==='extra'?{}:k==='serials'?[]:null));const b={...o};Object.assign(o,it.ch);if(t==='stock_items'){o.counted_by=me.id;o.updated_at=new Date().toISOString();b.counted_by=it.ex.counted_by;b.updated_at=it.ex.updated_at}return {o,b}});
+      const rows=part.map(it=>{const o={};cols.filter(k=>HASB||k!=='bereich').forEach(k=>o[k]=it.ex[k]??(k==='extra'?{}:k==='serials'?[]:null));const b={...o};Object.assign(o,it.ch);if(t==='stock_items'){o.counted_by=me.id;o.updated_at=new Date().toISOString();b.counted_by=it.ex.counted_by;b.updated_at=it.ex.updated_at}return {o,b}});
       const q=await sb.from(t).upsert(rows.map(x=>x.o),{onConflict:'id'});if(!q.error){done.u+=part.length;undo.push(...rows.map(x=>x.b))}return q});
     if(imp.kind==='stock'){const pr={};news.concat(ups).forEach(it=>{if(it.rec.gtin&&it.rec.name&&!products[it.rec.gtin])pr[it.rec.gtin]=it.rec.name});const list=Object.entries(pr).map(([gtin,name])=>({gtin,name}));
       if(list.length)await chunked(list,500,p=>sb.from('products').upsert(p,{onConflict:'gtin',ignoreDuplicates:true}));list.forEach(p=>products[p.gtin]=p.name)}
@@ -666,7 +699,7 @@ $('impGo').onclick=async()=>{
   $('impGo').disabled=false;$('impBack3').disabled=false;
   imp.lastId=im?.id;
   if(done.c||done.u||!$('impMsg3').classList.contains('err')){
-    $('impDone').innerHTML='<b>'+done.c+'</b> new and <b>'+done.u+'</b> updated rows are now in our '+(imp.kind==='stock'?'stock list':'device list')+'.'+(res.length-done.c-done.u?' '+(res.length-done.c-done.u)+' rows were not imported (errors, unchanged or merged).':'')+($('impMsg3').classList.contains('err')?'<br><span style="color:var(--red)">'+esc($('impMsg3').textContent)+'</span>':'');
+    $('impDone').innerHTML='<b>'+done.c+'</b> new and <b>'+done.u+'</b> updated rows are now in our '+(imp.kind==='stock'?'stock list':'device list')+(HASB?' ('+esc(imp.b)+')':'')+'.'+(res.length-done.c-done.u?' '+(res.length-done.c-done.u)+' rows were not imported (errors, unchanged or merged).':'')+($('impMsg3').classList.contains('err')?'<br><span style="color:var(--red)">'+esc($('impMsg3').textContent)+'</span>':'');
     $('impUndo').hidden=!im;impStep(4);
   }
   imp.kind==='stock'?loadStock():loadDevices();loadImports();
@@ -685,9 +718,9 @@ async function undoImport(id){
 }
 async function loadImports(){
   if(role!=='admin')return;
-  const {data,error}=await sb.from('imports').select('id,kind,file_name,sheet,created_count,updated_count,skipped_count,undone_at,created_by,created_at').order('created_at',{ascending:false}).limit(20);
+  const {data,error}=await sb.from('imports').select((HASB?'bereich,':'')+'id,kind,file_name,sheet,created_count,updated_count,skipped_count,undone_at,created_by,created_at').order('created_at',{ascending:false}).limit(20);
   if(error){$('impHist').innerHTML='<p class="msg warn">Imports are not set up in the database yet. Run <b>migrations/2026-12-06-import.sql</b> once in the Supabase SQL editor.</p>';return}
-  $('impHist').innerHTML=data.length?'<div class="scroll"><table><thead><tr><th>Date</th><th>List</th><th>File</th><th>Result</th><th></th></tr></thead><tbody>'+data.map(x=>'<tr><td>'+esc(fmtDate(x.created_at))+'<div class="code">'+esc(who(x.created_by))+'</div></td><td>'+(x.kind==='stock'?'Stock':'Devices')+'</td><td class="code">'+esc(x.file_name)+(x.sheet&&x.sheet!==x.file_name.replace(/\.[^.]+$/,'')?' · '+esc(x.sheet):'')+'</td><td>'+x.created_count+' new · '+x.updated_count+' updated</td><td>'+(x.undone_at?'<span class="badge">Undone</span>':'<button type="button" data-undo="'+esc(x.id)+'">Undo</button>')+'</td></tr>').join('')+'</tbody></table></div>':'<p class="sub">No imports yet.</p>';
+  $('impHist').innerHTML=data.length?'<div class="scroll"><table><thead><tr><th>Date</th><th>List</th><th>File</th><th>Result</th><th></th></tr></thead><tbody>'+data.map(x=>'<tr><td>'+esc(fmtDate(x.created_at))+'<div class="code">'+esc(who(x.created_by))+'</div></td><td>'+(x.kind==='stock'?'Stock':'Devices')+(x.bereich?' <span class="bb '+esc(x.bereich)+'">'+esc(x.bereich)+'</span>':'')+'</td><td class="code">'+esc(x.file_name)+(x.sheet&&x.sheet!==x.file_name.replace(/\.[^.]+$/,'')?' · '+esc(x.sheet):'')+'</td><td>'+x.created_count+' new · '+x.updated_count+' updated</td><td>'+(x.undone_at?'<span class="badge">Undone</span>':'<button type="button" data-undo="'+esc(x.id)+'">Undo</button>')+'</td></tr>').join('')+'</tbody></table></div>':'<p class="sub">No imports yet.</p>';
 }
 $('impHist').onclick=e=>{const b=e.target.closest('button[data-undo]');if(b)confirmDel('Undo this import? New rows it created are deleted (devices with their service records) and changed rows get their old values back.',()=>undoImport(b.dataset.undo))};
 
@@ -707,8 +740,13 @@ $('impTplC').onclick=()=>template(imp.kind,'csv');
 
 /* ================= TEAM ================= */
 const ROLE={pending:'Pending',tech:'Technician',admin:'Admin'};
-function renderTeam(){if(role!=='admin')return;$('team').innerHTML=Object.values(people).map(p=>'<tr><td>'+esc(p.full_name||'(no name)')+(p.id===me.id?' (you)':'')+'</td><td>'+(p.id===me.id?ROLE[p.role]:'<select data-id="'+esc(p.id)+'">'+Object.keys(ROLE).map(k=>'<option value="'+k+'"'+(k===p.role?' selected':'')+'>'+ROLE[k]+'</option>').join('')+'</select>')+'</td></tr>').join('')}
-$('team').onchange=async e=>{const s=e.target.closest('select[data-id]');if(!s)return;const r=await sb.from('profiles').update({role:s.value}).eq('id',s.dataset.id);if(r.error)alert(r.error.message);loadPeople()};
+function renderTeam(){if(role!=='admin')return;$('team').innerHTML=Object.values(people).map(p=>'<tr><td>'+esc(p.full_name||'(no name)')+(p.id===me.id?' (you)':'')+'</td><td>'+(p.id===me.id?ROLE[p.role]:'<select data-id="'+esc(p.id)+'">'+Object.keys(ROLE).map(k=>'<option value="'+k+'"'+(k===p.role?' selected':'')+'>'+ROLE[k]+'</option>').join('')+'</select>')+'</td>'+(HASB?'<td>'+(p.role==='admin'?'<span class="sub">all</span>':'<div class="bchk">'+BER.map(b=>'<label><input type="checkbox" data-bid="'+esc(p.id)+'" value="'+b+'"'+((p.bereiche||[]).includes(b)?' checked':'')+'>'+b+'</label>').join('')+'</div>')+'</td>':'')+'</tr>').join('')}
+$('team').onchange=async e=>{
+  const c=e.target.closest('input[data-bid]');
+  if(c){const id=c.dataset.bid,v=[...document.querySelectorAll('#team input[data-bid="'+CSS.escape(id)+'"]:checked')].map(x=>x.value);
+    if(!v.length){c.checked=true;alert('At least one Bereich is needed.');return}
+    const r=await sb.from('profiles').update({bereiche:v}).eq('id',id);if(r.error)alert(r.error.message);loadPeople();return}
+  const s=e.target.closest('select[data-id]');if(!s)return;const r=await sb.from('profiles').update({role:s.value}).eq('id',s.dataset.id);if(r.error)alert(r.error.message);loadPeople()};
 $('nameForm').onsubmit=async e=>{e.preventDefault();const n=$('myName').value.trim();if(!n)return;const r=await sb.from('profiles').update({full_name:n}).eq('id',me.id);if(!r.error){$('me').textContent=n+(role==='admin'?' · admin':'');loadPeople()}};
 
 try{$('loc').value=localStorage.getItem('inv.loc')||'';$('auto').checked=localStorage.getItem('inv.auto')==='1'}catch(e){}
