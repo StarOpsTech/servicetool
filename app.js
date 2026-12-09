@@ -373,7 +373,7 @@ let torchOn=false;$('torch').onclick=async()=>{try{torchOn=!torchOn;await stream
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&scanning)closeLive()});
 
 /* ================= DEVICES ================= */
-let dFilter='all',cur=null,newFiles=[];
+let dFilter='all',cur=null,newFiles=[],recs=[],recFm={},recEdit=null;
 async function loadDevices(){const {data,error}=await fetchAll(()=>sb.from('devices').select('*').order('next_service_on',{ascending:true,nullsFirst:false}).order('id'));if(error){sayIn('dMsg','Could not load devices: '+error.message,'err');return}devices=data;renderDevices()}
 function dueClass(d){if(!d||d.status==='retired')return'';const t=today();if(d.next_service_on<t)return'bad';return d.next_service_on<=addMonths(t,1)?'soon':'ok'}
 function renderDevices(){
@@ -401,7 +401,7 @@ function handleDeviceCode(text){
   sayIn('dMsg',ser?'No device with this serial number yet. You can add it as a new device.':'The code has no serial number. Type it in by hand.','warn');
   openDevice(null,{gtin:g,serial:ser||(p.kind==='Other'?p.raw:''),name:products[g]||''});
 }
-function openDevice(d,pre){
+function openDevice(d,pre){recEdit=null;
   cur=d;show('devList',false);show('devDetail',true);scrollTo(0,0);
   const v=d||pre||{};
   $('ddTitle').textContent=d?d.name:'New device';$('ddSub').textContent=d?[HASB?d.bereich:'',d.site,d.room].filter(Boolean).join(' · '):'Fill in the details and save; then you can add service records.';
@@ -411,7 +411,7 @@ function openDevice(d,pre){
   $('dSave').textContent=d?'Save changes':'Save device';show('dDel',!!d&&role==='admin');show('histBox',!!d);show('recForm',false);
   if(d)loadRecords();else $('dName').focus();
 }
-$('devBack').onclick=()=>{cur=null;show('devDetail',false);show('devList',true);sayIn('dMsg','')};
+$('devBack').onclick=()=>{cur=null;recEdit=null;show('recForm',false);show('devDetail',false);show('devList',true);sayIn('dMsg','')};
 $('devForm').onsubmit=async e=>{e.preventDefault();
   const row={name:$('dName').value.trim(),manufacturer:$('dMan').value.trim(),serial:$('dSer').value.trim(),gtin:$('dGtin').value.trim(),site:$('dSite').value.trim(),room:$('dRoom').value.trim(),
     installed_on:$('dInst').value||null,service_interval_months:parseInt($('dInt').value)||null,next_service_on:$('dNext').value||null,status:$('dStat').value,note:$('dNote').value.trim()};
@@ -424,17 +424,37 @@ $('dDel').onclick=()=>confirmDel('"'+cur.name+'" and all its service records? Th
 
 async function loadRecords(){
   if(!cur)return;
-  const [{data:recs},{data:files}]=await Promise.all([sb.from('service_records').select('*').eq('device_id',cur.id).order('done_on',{ascending:false}),sb.from('service_files').select('*').eq('device_id',cur.id)]);
-  const fm={};(files||[]).forEach(f=>{(fm[f.record_id||'none']=fm[f.record_id||'none']||[]).push(f)});
-  $('recList').innerHTML=(recs&&recs.length)?recs.map(r=>'<div class="rec"><div class="h"><span>'+esc(fmtDate(r.done_on))+' · '+esc(KIND[r.kind]||r.kind)+'</span><span class="exp '+(r.result==='ok'?'ok':r.result==='limited'?'soon':'bad')+'">'+esc(RES[r.result]||r.result)+'</span></div>'
+  const [{data:rs},{data:files}]=await Promise.all([sb.from('service_records').select('*').eq('device_id',cur.id).order('done_on',{ascending:false}),sb.from('service_files').select('*').eq('device_id',cur.id)]);
+  recs=rs||[];const fm={};(files||[]).forEach(f=>{(fm[f.record_id||'none']=fm[f.record_id||'none']||[]).push(f)});recFm=fm;
+  $('recList').innerHTML=recs.length?recs.map(r=>'<div class="rec"><div class="h"><span>'+esc(fmtDate(r.done_on))+' · '+esc(KIND[r.kind]||r.kind)+'</span><span class="exp '+(r.result==='ok'?'ok':r.result==='limited'?'soon':'bad')+'">'+esc(RES[r.result]||r.result)+'</span></div>'
     +(r.summary?'<p style="margin:6px 0;white-space:pre-wrap">'+esc(r.summary)+'</p>':'')+'<div class="code">'+esc(who(r.technician))+(r.next_service_on?' · next service '+esc(fmtDate(r.next_service_on)):'')+'</div>'
-    +((fm[r.id]||[]).length?'<div class="files">'+fm[r.id].map(f=>'<button type="button" data-path="'+esc(f.path)+'">'+esc(f.file_name)+'</button>').join('')+'</div>':'')+'</div>').join('')
+    +((fm[r.id]||[]).length?'<div class="files">'+fm[r.id].map(f=>'<button type="button" data-path="'+esc(f.path)+'">'+esc(f.file_name)+'</button>').join('')+'</div>':'')
+    +'<div class="files"><button type="button" data-redit="'+esc(r.id)+'">Edit</button>'+(role==='admin'?'<button type="button" data-rdel="'+esc(r.id)+'">Delete</button>':'')+'</div></div>').join('')
     :'<div class="empty">No service records for this device yet.</div>';
 }
-$('recList').onclick=async e=>{const b=e.target.closest('button[data-path]');if(!b)return;b.disabled=true;const {data,error}=await sb.storage.from('protocols').createSignedUrl(b.dataset.path,600);b.disabled=false;if(error){alert('Could not open the file: '+error.message);return}window.open(data.signedUrl,'_blank')};
-$('recNew').onclick=()=>{newFiles=[];renderFiles();$('rDate').value=today();$('rKind').value='maintenance';$('rRes').value='ok';$('rSum').value='';$('rNext').value=cur.service_interval_months?addMonths(today(),cur.service_interval_months):'';show('recForm',true);$('rSum').focus()};
+$('recList').onclick=async e=>{
+  const ed=e.target.closest('button[data-redit]');if(ed){const x=recs.find(r=>r.id===ed.dataset.redit);if(x)openRec(x);return}
+  const dl=e.target.closest('button[data-rdel]');if(dl){const x=recs.find(r=>r.id===dl.dataset.rdel);if(x)confirmDel('Service record of '+fmtDate(x.done_on)+' ('+(KIND[x.kind]||x.kind)+') and its protocol files? This cannot be undone.',async()=>{
+    const paths=(recFm[x.id]||[]).map(f=>f.path);const d=await sb.from('service_records').delete().eq('id',x.id);if(d.error){alert('Could not delete: '+d.error.message);return}
+    if(paths.length)await sb.storage.from('protocols').remove(paths);if(recEdit?.id===x.id){recEdit=null;show('recForm',false)}await syncNext();await loadRecords()});return}
+  const b=e.target.closest('button[data-path]');if(!b)return;b.disabled=true;const {data,error}=await sb.storage.from('protocols').createSignedUrl(b.dataset.path,600);b.disabled=false;if(error){alert('Could not open the file: '+error.message);return}window.open(data.signedUrl,'_blank')};
+// Open the service record form: x = an existing record to edit, or nothing for a new one
+function openRec(x){
+  recEdit=x||null;newFiles=[];renderFiles();
+  if(x){$('rDate').value=x.done_on||'';$('rKind').value=x.kind;$('rRes').value=x.result;$('rSum').value=x.summary||'';$('rNext').value=x.next_service_on||''}
+  $('rSave').textContent=x?'Save changes':'Save service record';show('recForm',true);$('recForm').scrollIntoView({block:'start',behavior:'smooth'});$('rSum').focus({preventScroll:true});
+}
+// After a record was edited or deleted: the device's next service follows its latest record
+async function syncNext(){
+  const {data}=await sb.from('service_records').select('done_on,next_service_on').eq('device_id',cur.id).order('done_on',{ascending:false}).order('created_at',{ascending:false}).limit(1);
+  const l=data?.[0];if(!l)return;
+  const n=l.next_service_on||(cur.service_interval_months?addMonths(l.done_on,cur.service_interval_months):null);
+  if(n&&n!==cur.next_service_on)await sb.from('devices').update({next_service_on:n}).eq('id',cur.id);
+  await loadDevices();cur=devices.find(x=>x.id===cur.id)||cur;$('dNext').value=cur.next_service_on||'';
+}
+$('recNew').onclick=()=>{openRec(null);$('rDate').value=today();$('rKind').value='maintenance';$('rRes').value='ok';$('rSum').value='';$('rNext').value=cur.service_interval_months?addMonths(today(),cur.service_interval_months):'';show('recForm',true);$('rSum').focus()};
 $('rDate').onchange=()=>{if(cur?.service_interval_months&&$('rDate').value)$('rNext').value=addMonths($('rDate').value,cur.service_interval_months)};
-$('rCancel').onclick=()=>show('recForm',false);
+$('rCancel').onclick=()=>{recEdit=null;show('recForm',false)};
 $('rCam').onclick=()=>{$('rCamIn').value='';$('rCamIn').click()};
 $('rPick').onclick=()=>{$('rPickIn').value='';$('rPickIn').click()};
 $('rCamIn').onchange=async e=>{for(const f of e.target.files)newFiles.push(await shrink(f));renderFiles()};
@@ -442,20 +462,22 @@ $('rPickIn').onchange=async e=>{for(const f of e.target.files){if(f.size>20*1024
 function renderFiles(){$('rFiles').innerHTML=newFiles.map((f,i)=>'<button type="button" data-i="'+i+'">'+esc(f.name)+' ✕</button>').join('')}
 $('rFiles').onclick=e=>{const b=e.target.closest('button[data-i]');if(b){newFiles.splice(+b.dataset.i,1);renderFiles()}};
 async function shrink(file){try{const img=await loadImg(file);const k=Math.min(1,2200/Math.max(img.naturalWidth,img.naturalHeight));const c=document.createElement('canvas');c.width=Math.round(img.naturalWidth*k);c.height=Math.round(img.naturalHeight*k);c.getContext('2d').drawImage(img,0,0,c.width,c.height);const b=await new Promise(r=>c.toBlob(r,'image/jpeg',.82));return new File([b],'protocol-'+Date.now()+'.jpg',{type:'image/jpeg'})}catch(e){return file}}
-$('recForm').onsubmit=async e=>{e.preventDefault();$('rSave').disabled=true;$('rSave').textContent='Kaydediliyor…';
+$('recForm').onsubmit=async e=>{e.preventDefault();$('rSave').disabled=true;$('rSave').textContent='Saving…';
   try{
     const rec={device_id:cur.id,done_on:$('rDate').value,kind:$('rKind').value,result:$('rRes').value,summary:$('rSum').value.trim(),next_service_on:$('rNext').value||null};
-    const {data:r,error}=await sb.from('service_records').insert(rec).select().single();if(error)throw error;
+    const editing=recEdit;
+    const {data:r,error}=editing?await sb.from('service_records').update(rec).eq('id',editing.id).select().single():await sb.from('service_records').insert(rec).select().single();if(error)throw error;
     for(const f of newFiles){
       const safe=f.name.normalize('NFKD').replace(/[^\w.\-]+/g,'_').slice(-80);
       const path=cur.id+'/'+r.id+'/'+Date.now()+'-'+safe;
       const up=await sb.storage.from('protocols').upload(path,f,{contentType:f.type||'application/octet-stream'});if(up.error)throw up.error;
       const ins=await sb.from('service_files').insert({record_id:r.id,device_id:cur.id,path,file_name:f.name,mime:f.type||''});if(ins.error)throw ins.error;
     }
-    if(cur.status==='in_repair'&&rec.result==='ok')await sb.from('devices').update({status:'active'}).eq('id',cur.id);
-    show('recForm',false);newFiles=[];await loadDevices();cur=devices.find(x=>x.id===cur.id)||cur;$('dNext').value=cur.next_service_on||'';$('dStat').value=cur.status;await loadRecords();
+    if(!editing&&cur.status==='in_repair'&&rec.result==='ok')await sb.from('devices').update({status:'active'}).eq('id',cur.id);
+    if(editing)await syncNext();
+    recEdit=null;show('recForm',false);newFiles=[];await loadDevices();cur=devices.find(x=>x.id===cur.id)||cur;$('dNext').value=cur.next_service_on||'';$('dStat').value=cur.status;await loadRecords();
   }catch(err){alert('Could not save: '+(err.message||err))}
-  $('rSave').disabled=false;$('rSave').textContent='Save service record'};
+  $('rSave').disabled=false;$('rSave').textContent=recEdit?'Save changes':'Save service record'};
 
 /* ================= IMPORT (customer lists as Excel / CSV) ================= */
 // Customers upload the lists they already keep; we map their columns onto our fields, check every row,
