@@ -36,7 +36,7 @@ function renderBsel(){
 }
 $('bsel').onclick=e=>{const b=e.target.closest('button[data-b]');if(!b||b.dataset.b===selB)return;selB=b.dataset.b;
   try{localStorage.setItem('inv.bereich',selB);if(selB!=='all')localStorage.setItem('inv.lastB',selB)}catch(e){}
-  renderBsel();hideCard();pending=null;closeOut();lastAct=null;$('undoBtn').disabled=true;say('');
+  renderBsel();hideCard();pending=null;closeOut();closeEdit();lastAct=null;$('undoBtn').disabled=true;say('');
   if(cur&&!inB(cur))$('devBack').onclick();renderStock();renderDevices()};
 
 /* ================= AUTH ================= */
@@ -194,7 +194,7 @@ function renderStock(){
     const ec=expClass(x.expiry);
     return '<tr'+(+x.qty?'':' class="zero"')+'><td class="full"><span class="nm">'+esc(x.name||'Unnamed product')+'</span>'+bTag(x)+'<div class="code">'+esc(x.gtin)+(x.serials?.length?' · serial: '+esc(x.serials.join(', ')):'')+'</div>'+(x.note?'<div class="code">Note: '+esc(x.note)+'</div>':'')+(x.extra&&Object.keys(x.extra).length?'<div class="code">'+esc(Object.entries(x.extra).map(([k,v])=>k+': '+v).join(' · '))+'</div>':'')+'<div class="code">'+esc(who(x.counted_by))+' · '+esc(fmtDate(x.updated_at))+'</div></td>'
     +'<td>'+esc(x.location||'–')+'</td><td class="code">'+esc(x.lot||'–')+'</td><td>'+(x.expiry?'<span class="exp '+ec+'">'+fmtDate(x.expiry)+'</span>':'–')+'</td>'
-    +'<td class="n">'+esc(x.qty)+'</td><td><div class="act"><button data-a="m" data-id="'+esc(x.id)+'" aria-label="Decrease by one">−1</button><button data-a="p" data-id="'+esc(x.id)+'" aria-label="Increase by one">+1</button>'+(adm?'<button data-a="d" data-id="'+esc(x.id)+'">Delete</button>':'')+'</div></td></tr>'}).join('')+'</tbody></table></div>';
+    +'<td class="n">'+esc(x.qty)+'</td><td><div class="act"><button data-a="e" data-id="'+esc(x.id)+'">Edit</button><button data-a="m" data-id="'+esc(x.id)+'" aria-label="Decrease by one">−1</button><button data-a="p" data-id="'+esc(x.id)+'" aria-label="Increase by one">+1</button>'+(adm?'<button data-a="d" data-id="'+esc(x.id)+'">Delete</button>':'')+'</div></td></tr>'}).join('')+'</tbody></table></div>';
 }
 $('kbForm').onsubmit=e=>{e.preventDefault();const v=$('kb').value;$('kb').value='';if(v.trim())scanned(v)};
 $('manualBtn').onclick=()=>openCard({loc:loc()},'Manual entry');
@@ -205,7 +205,7 @@ $('card').onsubmit=async e=>{e.preventDefault();if(!pending)return;
 $('cancelBtn').onclick=()=>{hideCard();pending=null;say('')};
 $('card').addEventListener('click',e=>{const b=e.target.closest('[data-q]');if(!b)return;$('fQty').value=Math.max(1,(parseInt($('fQty').value)||1)+ +b.dataset.q)});
 $('undoBtn').onclick=async()=>{if(!lastAct)return;const a=lastAct;lastAct=null;$('undoBtn').disabled=true;
-  const r=a.before?await sb.from('stock_items').update({qty:a.before.qty,serials:a.before.serials,note:a.before.note,name:a.before.name}).eq('id',a.id):await sb.from('stock_items').delete().eq('id',a.id);
+  const r=a.before?await sb.from('stock_items').update({qty:a.before.qty,serials:a.before.serials,note:a.before.note,name:a.before.name,gtin:a.before.gtin,location:a.before.location,lot:a.before.lot,expiry:a.before.expiry,...(HASB?{bereich:a.before.bereich}:{})}).eq('id',a.id):await sb.from('stock_items').delete().eq('id',a.id);
   say(r.error?'Could not undo: '+r.error.message:'Last action undone.',r.error?'err':'');loadStock()};
 $('q').oninput=renderStock;
 
@@ -262,11 +262,38 @@ async function takeOut(x,qty,serial){
   say('Taken out: '+qty+' × '+rowLabel(row)+' · '+(row.location||'no location')+' · left '+row.qty,row.qty?'':'warn');
   loadStock();return true;
 }
+/* ---------- edit a counted row afterwards ---------- */
+let edRow=null;
+function openEdit(x){
+  edRow=x;hideCard();pending=null;closeOut();sayIn('eMsg','');
+  $('edTitle').textContent='Edit: '+rowLabel(x);
+  $('eName').value=x.name||'';$('eGtin').value=x.gtin||'';$('eLoc').value=x.location||'';$('eLot').value=x.lot||'';$('eExp').value=x.expiry||'';
+  $('eSer').value=(x.serials||[]).join(', ');$('eQty').value=x.qty;$('eNote').value=x.note||'';
+  $('eBer').innerHTML=bOpts(x.bereich||newB());show('eBerL',HASB&&myB.length>1);
+  $('edCard').hidden=false;$('edBg').hidden=false;
+}
+function closeEdit(){$('edCard').hidden=true;$('edBg').hidden=true;edRow=null}
+$('edBg').onclick=closeEdit;$('eCancel').onclick=closeEdit;
+$('edCard').addEventListener('click',e=>{const b=e.target.closest('[data-eq]');if(!b)return;$('eQty').value=Math.max(0,(parseInt($('eQty').value)||0)+ +b.dataset.eq)});
+$('edCard').onsubmit=async e=>{e.preventDefault();if(!edRow)return;const x=edRow;const before={...x,serials:[...(x.serials||[])]};
+  const row={name:$('eName').value.trim(),gtin:normGtin($('eGtin').value),location:$('eLoc').value.trim(),lot:$('eLot').value.trim(),expiry:$('eExp').value||null,
+    serials:splitSerials($('eSer').value),qty:parseInt($('eQty').value,10),note:$('eNote').value.trim(),counted_by:me.id,updated_at:new Date().toISOString()};
+  if(HASB)row.bereich=myB.length>1?$('eBer').value:x.bereich;
+  if(!row.name&&!row.gtin){sayIn('eMsg','Product name or code is required.','err');return}
+  if(!Number.isInteger(row.qty)||row.qty<0){sayIn('eMsg','Quantity must be a whole number (0 or more).','err');return}
+  if(row.serials.length>row.qty){sayIn('eMsg','There are '+row.serials.length+' serial numbers but the quantity is '+row.qty+'. Raise the quantity or remove serial numbers.','err');return}
+  const {error}=await sb.from('stock_items').update(row).eq('id',x.id);
+  if(error){sayIn('eMsg',/stock_items_key|duplicate key/.test(error.message)?'This product is already in the list with the same location, lot and expiry'+(HASB?' in '+row.bereich:'')+'. Change one of them, or correct that row instead.':'Could not save: '+error.message,'err');return}
+  if(row.gtin&&row.name&&products[row.gtin]!==row.name){await sb.from('products').upsert({gtin:row.gtin,name:row.name},{onConflict:'gtin'});products[row.gtin]=row.name}
+  lastAct={id:x.id,before};$('undoBtn').disabled=false;
+  closeEdit();say('Saved: '+rowLabel(row)+' · '+(row.location||'no location')+' · qty '+row.qty);loadStock()};
+
 let delFn=null;
 function confirmDel(text,fn){$('dlgText').textContent=text;delFn=fn;$('dlg').hidden=false}
 $('dlgNo').onclick=()=>{$('dlg').hidden=true;delFn=null};
 $('dlgYes').onclick=async()=>{$('dlg').hidden=true;const f=delFn;delFn=null;if(f)await f()};
 $('list').onclick=async e=>{const b=e.target.closest('button[data-a]');if(!b)return;const x=stock.find(s=>s.id===b.dataset.id);if(!x)return;
+  if(b.dataset.a==='e'){openEdit(x);return}
   if(b.dataset.a==='d'){confirmDel('"'+(x.name||x.gtin)+'" ('+(x.location||'no location')+', '+x.qty+' units) be deleted?',async()=>{const r=await sb.from('stock_items').delete().eq('id',x.id);say(r.error?'Could not delete: '+r.error.message:'Deleted.',r.error?'err':'');loadStock()});return}
   const n=Math.max(0,(+x.qty||0)+(b.dataset.a==='p'?1:-1));lastAct={id:x.id,before:{...x}};$('undoBtn').disabled=false;
   x.qty=n;renderStock();const r=await sb.from('stock_items').update({qty:n,counted_by:me.id,updated_at:new Date().toISOString()}).eq('id',x.id);if(r.error)say('Could not save: '+r.error.message,'err');loadStock()};
