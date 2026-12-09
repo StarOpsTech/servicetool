@@ -8,6 +8,9 @@ const fmtDate=e=>e?String(e).slice(0,10).split('-').reverse().join('.'):'';
 function sayIn(id,t,cls){const m=$(id);m.textContent=t||'';m.className='msg'+(cls?' '+cls:'');m.hidden=!t}
 const say=(t,cls)=>sayIn('msg',t,cls);
 
+// The stock dialogs live in the stock column, which is sticky on wide screens and so traps them under the top bar.
+// Move them to the page itself so they always sit above everything.
+['inBg','card','outBg','outCard','edBg','edCard'].forEach(id=>document.body.appendChild($(id)));
 const CFG=window.APP_CONFIG||{};
 if(!CFG.url||!CFG.key||!window.supabase){show('vSetup',true);throw new Error('config')}
 const sb=window.supabase.createClient(CFG.url,CFG.key,{auth:{persistSession:true,autoRefreshToken:true}});
