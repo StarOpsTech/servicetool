@@ -307,6 +307,58 @@ tr.zero td{opacity:.5}
 .dextra dt{color:var(--mut)}.dextra dd{margin:0;overflow-wrap:anywhere}
 @media(max-width:760px){#vApp:not([hidden]) ~ .inst{bottom:calc(var(--nav) + 12px + env(safe-area-inset-bottom,0px))}}
 @media(display-mode:standalone){.inst{display:none!important}}
+/* alerts and reports */
+.tabs button{position:relative}
+.tbadge{position:absolute;top:2px;right:6px;min-width:18px;height:18px;padding:0 5px;border-radius:99px;background:#ec3013;color:#fff;font:700 11px/18px Inter,system-ui,sans-serif;font-style:normal;text-align:center}
+.tabs button.on .tbadge{background:#faf8f7;color:#d62e23}
+@media(max-width:760px){.tbadge{right:calc(50% - 30px)}.tabs button.on .tbadge{background:#ec3013;color:#fff}}
+button.stat{text-align:left;font:inherit;cursor:pointer;min-height:0;display:block}
+button.stat:hover{border-color:var(--mut)}
+.stat.bad b{color:var(--red)}.stat.soon b{color:var(--amb)}
+.agrp{margin-top:18px;scroll-margin-top:80px}
+.agrp h2{display:flex;gap:8px;align-items:center}
+.al{display:grid;grid-template-columns:1fr auto;gap:2px 12px;align-items:center;width:100%;text-align:left;font-weight:400;padding:12px 14px;margin-bottom:6px;background:var(--sf);border:1px solid var(--line);border-left:4px solid var(--line);border-radius:12px;box-shadow:var(--sh)}
+.al.bad{border-left-color:var(--red)}.al.soon{border-left-color:var(--amb)}
+.al .nm{font-weight:600}.al .meta{color:var(--mut);font-size:14px}
+.al .r{text-align:right;white-space:nowrap}
+.al .big{font-size:20px;font-weight:700;font-variant-numeric:tabular-nums}
+.bar2{height:6px;border-radius:99px;background:var(--soft);overflow:hidden;margin-top:6px;grid-column:1/-1}.bar2 i{display:block;height:100%;background:var(--red)}
+.allok{padding:28px 16px;border-radius:var(--r);text-align:center;background:var(--oks);color:var(--ok);font-weight:600}
+.rper select{width:auto;min-width:150px}.rper input{width:auto}
+.rstats{margin-top:4px}.rstats .stat{flex:1 1 140px}
+.rtab td.num,.rtab th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.rtab tr.tot td{font-weight:700;border-top:2px solid var(--line)}
+.rtab tr.det td{background:var(--soft);font-size:14px;padding-top:6px;padding-bottom:6px}
+.rtab tr.clk{cursor:pointer}.rtab tr.clk:hover td{background:var(--soft)}
+.rtab .tw::before{content:"▸ ";color:var(--mut)}.rtab tr.open .tw::before{content:"▾ "}
+@media(max-width:600px){
+ .rtab thead{display:none}.rtab tr{display:grid;grid-template-columns:repeat(auto-fit,minmax(80px,1fr));gap:2px 10px;padding:10px 4px;border-bottom:1px solid var(--line)}
+ .rtab td{border:0;padding:1px 0}.rtab td:first-child{grid-column:1/-1}
+ .rtab td.num{text-align:left}.rtab td[data-l]::before{content:attr(data-l);display:block;font-size:11px;color:var(--mut);text-transform:uppercase;letter-spacing:.03em;font-weight:600}
+ .rtab tr.det{padding:6px 10px;background:var(--soft)}.rtab tr.det td{background:none}
+ .rper{width:100%}.rper select{flex:1 1 100%}.rper input{flex:1 1 40%}.rper button{flex:1}
+}
+.lvl{display:grid;grid-template-columns:1fr 92px 108px;gap:6px 10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.lvl:last-child{border-bottom:0}
+.lvl input{padding:8px 10px;min-height:40px;text-align:right}
+.lvl label{display:grid;gap:2px;font-size:11px;font-weight:600;color:var(--mut);text-transform:uppercase;letter-spacing:.03em}
+.lvl .nm{font-weight:600}.lvl.saved input{border-color:var(--ok)}
+.lvlh{display:grid;grid-template-columns:1fr 92px 108px;gap:10px;font-size:12px;color:var(--mut);font-weight:600;text-transform:uppercase;letter-spacing:.04em;padding:6px 0;border-bottom:1px solid var(--line)}
+@media(max-width:600px){.lvl{grid-template-columns:1fr 1fr}.lvl>div:first-child{grid-column:1/-1}.lvlh{display:none}}
+@media print{
+ .bar,.tabs,.noprint,.inst,#tHome,#tStock,#tDev,#tSet{display:none!important}
+ #tRep{display:block!important}
+ body{background:#fff;color:#000;font-size:12px}
+ .wrap{padding:0;max-width:none}
+ .sect,.stat{box-shadow:none;border-color:#ccc;break-inside:avoid}
+ .rtab tr.det{display:none}
+ #vApp{padding:0!important}
+ .printhead{display:flex!important}
+}
+@media(min-width:761px) and (max-width:1359px){.tabs .l{display:none}.tabs .s{display:inline}}
+@media(min-width:601px){.lvl label .lt{display:none}}
+@media(max-width:600px){.rtab td:empty{display:none}}
+.printhead{display:none;justify-content:space-between;align-items:center;margin-bottom:12px}.printhead img{height:22px}
 </style>
 </head>
 <body>
@@ -336,15 +388,30 @@ tr.zero td{opacity:.5}
     <span class="brand"><img src="brand/asteria-logo-light-text.svg" alt="asteria"><span>Service Tool</span></span>
     <div class="bsel" id="bsel" role="tablist" aria-label="Bereich" hidden></div>
     <nav class="tabs" id="tabs" aria-label="Sections">
-      <button type="button" data-t="stock" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2M8 8v8M11 8v8M14 8v8M17 8v8"/></svg><span class="l">Stock Count</span><span class="s">Stock</span></button>
+      <button type="button" data-t="home" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><span class="l">Alerts</span><span class="s">Alerts</span><i class="tbadge" id="aBadge" hidden></i></button>
+      <button type="button" data-t="stock"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2M8 8v8M11 8v8M14 8v8M17 8v8"/></svg><span class="l">Stock Count</span><span class="s">Stock</span></button>
       <button type="button" data-t="dev"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18v3h3l6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/></svg><span class="l">Devices & service</span><span class="s">Devices</span></button>
+      <button type="button" data-t="rep" id="repTab" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18M8 17v-5M13 17V8M18 17v-9"/></svg><span class="l">Reports</span><span class="s">Reports</span></button>
       <button type="button" data-t="set"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.4 3.2-5.5 6.5-5.5s5.9 2.1 6.5 5.5M16 4.6a3.5 3.5 0 0 1 0 6.8M18.5 14.8c1.6.8 2.7 2.6 3 5.2"/></svg><span class="l">Team & backup</span><span class="s">Team</span></button>
     </nav>
     <span class="who"><span id="me"></span><button type="button" class="logout">Sign out</button></span>
   </div></div>
 
+  <!-- ================= ALERTS (home) ================= -->
+  <div class="wrap" id="tHome">
+    <div class="top">
+      <div><h1>Alerts</h1><p class="sub">What needs attention now. Updates live for the whole team.</p></div>
+      <div class="stats" id="aStats">
+        <button type="button" class="stat" data-go="low"><b id="aLow">0</b><span>low stock</span></button>
+        <button type="button" class="stat" data-go="late"><b id="aLate">0</b><span>service overdue</span></button>
+        <button type="button" class="stat" data-go="soon"><b id="aSoon">0</b><span>service due in 30 days</span></button>
+      </div>
+    </div>
+    <div id="aList"></div>
+  </div>
+
   <!-- ================= STOCK ================= -->
-  <div class="wrap" id="tStock">
+  <div class="wrap" id="tStock" hidden>
   <div class="top">
     <div><h1>Stock Count</h1><p class="sub">One shared list for the whole team. Changes show up for everyone instantly.</p></div>
     <div class="stats">
@@ -512,6 +579,32 @@ tr.zero td{opacity:.5}
         <div id="recList" style="margin-top:12px"></div>
         <div id="partsBox" hidden style="margin-top:20px"><h2 style="margin:0 0 10px">Parts used from stock</h2><div id="partsList"></div></div>
       </div>
+    </div>
+  </div>
+
+  <!-- ================= REPORTS (admins) ================= -->
+  <div class="wrap" id="tRep" hidden>
+    <div class="printhead"><img src="brand/asteria-logo-dark-text.svg" alt="asteria"><span id="rPrintMeta"></span></div>
+    <div class="top">
+      <div><h1>Reports</h1><p class="sub" id="rSub"></p></div>
+      <div class="row noprint rper">
+        <select id="rPer" aria-label="Period"><option value="m0">This month</option><option value="m1">Last month</option><option value="q0">Last 3 months</option><option value="y0">This year</option><option value="y1">Last year</option><option value="all">All time</option><option value="cus">Custom…</option></select>
+        <input type="date" id="rFrom" aria-label="From" hidden><input type="date" id="rTo" aria-label="To" hidden>
+        <button type="button" id="rXls" class="pri">Excel</button><button type="button" id="rPrint">Print / PDF</button>
+      </div>
+    </div>
+    <p class="msg warn" id="rMsg" hidden></p>
+    <div class="stats rstats" id="rStats"></div>
+    <div class="sect"><h2>Parts used per customer</h2><p class="sub">Items sent to customers in the period. Tap a customer to see the parts.</p><div id="rCust"></div></div>
+    <div class="sect"><h2>Parts used per device</h2><p class="sub">Parts taken out of stock to repair a device.</p><div id="rDev"></div></div>
+    <div class="sect"><h2>Free of charge</h2><p class="sub" id="rFocSub"></p><div id="rFoc"></div></div>
+    <div class="sect"><h2>Invoice requests per month</h2><p class="sub">Items sent "To be invoiced", by the month they were taken out.</p><div id="rInv"></div></div>
+    <div class="sect noprint" id="lvlBox">
+      <h2>Minimum stock & part costs</h2>
+      <p class="sub">Minimum: the Alerts screen warns when the total in stock (all locations) is below it. Cost: price of one unit in EUR, used to value free of charge parts. Leave empty for none. Saved when you leave the field.</p>
+      <div class="tools" style="margin-top:10px"><input id="lvlQ" type="search" placeholder="Search product" aria-label="Search products"><div class="chips" id="lvlChips"><button type="button" data-f="all" class="on">All</button><button type="button" data-f="nocost">No cost</button><button type="button" data-f="min">With minimum</button></div></div>
+      <p class="msg" id="lvlMsg" hidden></p>
+      <div id="lvlList"></div>
     </div>
   </div>
 
