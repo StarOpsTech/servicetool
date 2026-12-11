@@ -342,6 +342,7 @@ async function takeOutFor(x,qty,serial,u){
   lastAct={id:x.id,before:{...x},moveId:mv?.id};$('undoBtn').disabled=false;
   const left=(+x.qty||0)-mv.qty;
   say('Taken out: '+mv.qty+' × '+rowLabel(x)+' · '+(c?'customer '+u.cno+' · '+BILL[u.billing]+(u.billing==='invoice'?' (invoice request created)':''):'repair of '+(u.dev?u.dev.name+(u.dev.serial?' SN '+u.dev.serial:''):'SN '+u.devSer))+' · left '+left,left?'':'warn');
+  if(c&&u.billing==='invoice'){const b=document.createElement('button');b.type='button';b.className='msgbtn';b.textContent='Invoice requests / email ›';b.onclick=goInv;$('msg').append(' ',b)}
   loadStock();loadMoves();return true;
 }
 // restore the device chosen last time once the device list is there
@@ -349,6 +350,8 @@ const fixUseDev=()=>{if(use.dev&&!use.dev.name)use.dev=devices.find(d=>d.id===us
 
 /* ---------- stock out log and invoice requests ---------- */
 let invF='open';
+// jump to the invoice request list (Team tab), e.g. from the message after a stock out
+function goInv(){document.querySelector('#tabs button[data-t=set]').click();invF='open';document.querySelectorAll('#invChips button').forEach(x=>x.classList.toggle('on',x.dataset.s==='open'));renderInv();$('invBox').scrollIntoView({behavior:'smooth',block:'start'})}
 async function loadMoves(){if(!HASM)return;const {data,error}=await fetchAll(()=>sb.from('stock_moves').select('*').order('created_at',{ascending:false}).order('id'));if(error){sayIn('invMsg','Could not load: '+error.message,'err');return}moves=data;renderInv();renderParts()}
 const mvWhat=x=>x.qty+' × '+(x.name||x.gtin||'Unnamed product');
 const mvInfo=x=>[x.gtin&&x.name?x.gtin:'',x.lot?'lot '+x.lot:'',x.expiry?'exp. '+fmtDate(x.expiry):'',x.serial?'SN '+x.serial:''].filter(Boolean).join(' · ');
