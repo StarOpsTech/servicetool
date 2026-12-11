@@ -230,6 +230,26 @@ textarea{min-height:90px}
 .pick button{text-align:left;display:grid;grid-template-columns:1fr auto;gap:2px 10px;font-weight:500}
 .pick button b{font-size:18px;grid-row:span 2;align-self:center}
 .pick button small{color:var(--mut)}
+/* stock out: what was it used for */
+.olbl{margin:12px 0 6px;font-size:13px;font-weight:700;color:var(--mut);text-transform:uppercase;letter-spacing:.04em}
+.seg.pur{margin-bottom:10px}
+.seg.pur button{min-height:48px;font-size:15px;font-weight:600}
+.seg.pur button.on,.seg.pur button.on:hover{background:var(--g);color:#fff}
+#outCard #oUse .fld{grid-template-columns:78px 1fr}
+#outCard #oUse .fld .ai{font-family:inherit;font-size:13px}
+.ohint{margin:-4px 0 8px;font-size:14px}
+.odev{display:flex;gap:10px;align-items:center;justify-content:space-between;background:var(--gs);border-radius:12px;padding:10px 12px;margin-bottom:8px}
+.odev b{display:block}.odev .code{color:inherit;opacity:.8}
+.odev button{flex:none;min-height:36px;padding:4px 12px;font-size:14px}
+#oDres{margin-top:6px}
+.live.top{z-index:40}
+.mv{background:var(--sf);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:8px}
+.mv .h{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-weight:600}
+.mv .meta{color:var(--mut);font-size:14px;margin-top:2px}
+.mv .row{margin-top:8px}.mv .row button{min-height:36px;padding:4px 12px;font-size:14px}
+.mv .row input{flex:1 1 140px;min-height:36px;padding:4px 10px}
+.st{white-space:nowrap;padding:2px 8px;border-radius:99px;font-size:12px;font-weight:700;display:inline-block;background:var(--soft)}
+.st.open{background:var(--ambs);color:var(--amb)}.st.sent{background:var(--gs);color:var(--gt)}.st.invoiced{background:var(--soft);color:var(--ink)}.st.cancelled{background:var(--soft);color:var(--mut);text-decoration:line-through}
 tr.zero td{opacity:.5}
 /* install hint */
 .inst{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:15;max-width:440px;margin:0 auto;background:var(--dark);color:#faf8f7;border-radius:16px;padding:12px;display:flex;gap:12px;align-items:center;box-shadow:0 12px 32px rgba(0,0,0,.3)}
@@ -367,6 +387,33 @@ tr.zero td{opacity:.5}
         <div id="oOne">
           <p class="code" id="oInfo"></p>
           <div class="fld"><span class="ai">Qty</span><div class="qty"><button type="button" data-oq="-1" aria-label="Decrease">−</button><input id="oQty" type="number" min="1" value="1" inputmode="numeric"><button type="button" data-oq="1" aria-label="Increase">+</button></div></div>
+          <div id="oUse" hidden>
+            <p class="olbl" id="oUseL">What is it used for?</p>
+            <div class="seg pur" id="oPur" role="radiogroup" aria-labelledby="oUseL">
+              <button type="button" role="radio" data-p="customer" aria-checked="false">Sent to a customer</button>
+              <button type="button" role="radio" data-p="repair" aria-checked="false">Device repair</button>
+            </div>
+            <div id="oCust" hidden>
+              <div class="fld"><label class="ai" for="oCno">Cust. no</label><input id="oCno" list="custs" placeholder="Customer number *" autocomplete="off"></div>
+              <div class="fld"><label class="ai" for="oCname">Name</label><input id="oCname" placeholder="Customer name (optional)" autocomplete="off"></div>
+              <datalist id="custs"></datalist>
+              <p class="olbl" id="oBillL">Invoice?</p>
+              <div class="seg pur" id="oBill" role="radiogroup" aria-labelledby="oBillL">
+                <button type="button" role="radio" data-b="foc" aria-checked="false">Free of charge</button>
+                <button type="button" role="radio" data-b="invoice" aria-checked="false">To be invoiced</button>
+              </div>
+              <p class="sub ohint" id="oBillH" hidden></p>
+            </div>
+            <div id="oRep" hidden>
+              <div id="oDevSel" class="odev" hidden></div>
+              <div id="oDevFind">
+                <form class="kb" onsubmit="return false"><input id="oDq" type="search" placeholder="Device serial no, name or customer" aria-label="Find the repaired device" autocomplete="off"><button type="button" id="oDscan">Scan</button></form>
+                <div class="pick" id="oDres"></div>
+              </div>
+            </div>
+            <div class="fld" id="oNoteL" hidden><label class="ai" for="oNote">Note</label><input id="oNote" placeholder="e.g. order no, ticket, reason" autocomplete="off"></div>
+          </div>
+          <p class="msg" id="oMsg" hidden></p>
           <div class="row"><button class="pri" type="submit">Take out of stock</button><button type="button" id="oCancel">Cancel</button></div>
         </div>
       </form>
@@ -461,6 +508,7 @@ tr.zero td{opacity:.5}
           <div class="row wide"><button class="pri" type="submit" id="rSave">Save service record</button><button type="button" id="rCancel">Cancel</button></div>
         </form>
         <div id="recList" style="margin-top:12px"></div>
+        <div id="partsBox" hidden style="margin-top:20px"><h2 style="margin:0 0 10px">Parts used from stock</h2><div id="partsList"></div></div>
       </div>
     </div>
   </div>
@@ -468,6 +516,14 @@ tr.zero td{opacity:.5}
   <!-- ================= TEAM & BACKUP ================= -->
   <div class="wrap" id="tSet" hidden>
     <h1>Team & backup</h1>
+    <div class="sect" id="invBox" hidden>
+      <h2>Invoice requests <span class="badge" id="invN"></span></h2>
+      <p class="sub">Items sent to a customer as "To be invoiced". Accounting works through them: Open → Sent to accounting → Invoiced.</p>
+      <div class="chips" id="invChips" style="margin-top:10px"><button type="button" data-s="open" class="on">Open</button><button type="button" data-s="sent">Sent to accounting</button><button type="button" data-s="invoiced">Invoiced</button><button type="button" data-s="cancelled">Cancelled</button><button type="button" data-s="all">All</button></div>
+      <div class="row" style="margin-top:10px"><button type="button" id="invMail" class="pri">Email open requests to accounting</button><button type="button" id="xMoves">Stock out log (Excel)</button></div>
+      <p class="msg" id="invMsg" hidden></p>
+      <div id="invList" style="margin-top:12px"></div>
+    </div>
     <div class="sect" id="teamBox" hidden>
       <h2>Team</h2>
       <p class="sub">New sign-ups appear here as "Pending". Technicians count stock and add service records and protocols. Admins can also delete and manage the team. Technicians only see the Bereiche (CVI / DI) ticked for them; admins see both.</p>

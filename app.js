@@ -16,6 +16,8 @@ if(!CFG.url||!CFG.key||!window.supabase){show('vSetup',true);throw new Error('co
 const sb=window.supabase.createClient(CFG.url,CFG.key,{auth:{persistSession:true,autoRefreshToken:true}});
 
 let me=null,role='',people={},stock=[],products={},devices=[],lastAct=null,pending=null;
+// HASM: the database has stock_moves (migrations/2026-12-11-stock-out-purpose.sql): stock out asks what the item is used for.
+let HASM=false,moves=[];
 
 /* ================= BEREICH (CVI / DI) ================= */
 // HASB: the database has the Bereich columns (migrations/2026-12-09-bereich.sql). Without them the app works as before.
@@ -40,7 +42,7 @@ function renderBsel(){
 $('bsel').onclick=e=>{const b=e.target.closest('button[data-b]');if(!b||b.dataset.b===selB)return;selB=b.dataset.b;
   try{localStorage.setItem('inv.bereich',selB);if(selB!=='all')localStorage.setItem('inv.lastB',selB)}catch(e){}
   renderBsel();hideCard();pending=null;closeOut();closeEdit();lastAct=null;$('undoBtn').disabled=true;say('');
-  if(cur&&!inB(cur))$('devBack').onclick();renderStock();renderDevices()};
+  if(cur&&!inB(cur))$('devBack').onclick();renderStock();renderDevices();renderInv()};
 
 /* ================= AUTH ================= */
 let signup=false;
@@ -66,7 +68,8 @@ async function boot(){
   setupB(p);
   $('me').textContent=(p.full_name||me.email)+(role==='admin'?' · admin':'');$('myName').value=p.full_name||'';
   show('vApp',true);show('teamBox',role==='admin');show('impBox',role==='admin');show('impStock',role==='admin');show('impDev',role==='admin');
-  await Promise.all([loadPeople(),loadStock(),loadProducts(),loadDevices()]);loadImports();
+  HASM=!(await sb.from('stock_moves').select('id').limit(1)).error;show('invBox',HASM);
+  await Promise.all([loadPeople(),loadStock(),loadProducts(),loadDevices(),loadMoves()]);loadImports();
   live();
 }
 async function loadPeople(){const {data}=await sb.from('profiles').select('id,full_name,role'+(HASB?',bereiche':'')).order('full_name');people={};(data||[]).forEach(p=>people[p.id]=p);renderTeam()}
@@ -81,8 +84,9 @@ function soon(k,f){clearTimeout(rt[k]);rt[k]=setTimeout(f,400)}
 function live(){
   sb.channel('db').on('postgres_changes',{event:'*',schema:'public',table:'stock_items'},()=>soon('s',loadStock))
     .on('postgres_changes',{event:'*',schema:'public',table:'devices'},()=>soon('d',loadDevices))
+    .on('postgres_changes',{event:'*',schema:'public',table:'stock_moves'},()=>soon('m',loadMoves))
     .on('postgres_changes',{event:'*',schema:'public',table:'service_records'},p=>{if(cur&&(p.new?.device_id===cur.id||p.old?.device_id===cur.id))soon('r',loadRecords)}).subscribe();
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden){loadStock();loadDevices()}});
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden){loadStock();loadDevices();loadMoves()}});
 }
 
 /* ---------- GS1 parsing ---------- */
@@ -208,6 +212,7 @@ $('card').onsubmit=async e=>{e.preventDefault();if(!pending)return;
 $('cancelBtn').onclick=()=>{hideCard();pending=null;say('')};
 $('card').addEventListener('click',e=>{const b=e.target.closest('[data-q]');if(!b)return;$('fQty').value=Math.max(1,(parseInt($('fQty').value)||1)+ +b.dataset.q)});
 $('undoBtn').onclick=async()=>{if(!lastAct)return;const a=lastAct;lastAct=null;$('undoBtn').disabled=true;
+  if(a.moveId){const d=await sb.from('stock_moves').delete().eq('id',a.moveId);if(d.error){say('Could not undo: '+d.error.message,'err');return}loadMoves()}
   const r=a.before?await sb.from('stock_items').update({qty:a.before.qty,serials:a.before.serials,note:a.before.note,name:a.before.name,gtin:a.before.gtin,location:a.before.location,lot:a.before.lot,expiry:a.before.expiry,...(HASB?{bereich:a.before.bereich}:{})}).eq('id',a.id):await sb.from('stock_items').delete().eq('id',a.id);
   say(r.error?'Could not undo: '+r.error.message:'Last action undone.',r.error?'err':'');loadStock()};
 $('q').oninput=renderStock;
@@ -220,6 +225,7 @@ $('mode').onclick=e=>{const b=e.target.closest('button[data-m]');if(!b)return;mo
   $('left').classList.toggle('outm',out);$('scanT').textContent=out?'Scan to take out':'Open camera and scan';$('scanS').textContent=out?'The scanned item is removed from stock':'DataMatrix, GS1-128, EAN, QR';
   $('kbGo').textContent=out?'Take out':'Add';$('autoL').textContent=out?'Take out 1 without asking when scanned':'Add without asking when scanned (known products)';
   $('scanBtn').setAttribute('aria-label',out?'Open camera and scan an item to take out of stock':'Open camera and scan barcode');
+  $('auto').closest('label').hidden=out&&HASM;
   hideCard();pending=null;closeOut();say('')};
 function outMatches(p){
   let m=stock.filter(x=>(+x.qty||0)>0&&inB(x));
@@ -237,11 +243,11 @@ function handleOut(text){
   const p=parseCode(text);if(!p.raw){say('The code looks empty.','err');return false}
   const m=outMatches(p);
   if(!m.length){const nm=products[p.gtin]||p.gtin||p.raw;say('Not in stock'+(HASB&&selB!=='all'?' in '+selB:'')+': '+nm+(p.lot?' · lot '+p.lot:'')+(p.serial?' · serial '+p.serial:''),'err');return true}
-  if(m.length===1&&$('auto').checked){takeOut(m[0],1,p.serial);return true}
+  if(m.length===1&&$('auto').checked&&!HASM){takeOut(m[0],1,p.serial);return true}
   openOut(p,m);return false;
 }
 function openOut(p,m){
-  outP=p;hideCard();$('outCard').hidden=false;$('outBg').hidden=false;
+  outP=p;hideCard();$('outCard').hidden=false;$('outBg').hidden=false;sayIn('oMsg','');show('oUse',false);
   $('oTitle').textContent='Take out: '+rowLabel(m[0]);
   if(m.length>1){outRow=null;$('oOne').hidden=true;
     $('oPick').innerHTML='<p class="sub" style="margin:0 0 8px">This item is in stock in '+m.length+' places. Which one?</p><div class="pick">'+m.map(x=>'<button type="button" data-id="'+esc(x.id)+'"><span>'+esc(rowInfo(x))+'</span><b>'+esc(x.qty)+'</b><small>'+esc(rowLabel(x))+' · counted '+esc(fmtDate(x.updated_at))+'</small></button>').join('')+'</div>';}
@@ -249,13 +255,16 @@ function openOut(p,m){
 }
 function pickOut(x){outRow=x;$('oPick').innerHTML='';$('oOne').hidden=false;
   $('oInfo').textContent=rowInfo(x)+' · in stock: '+x.qty+(outP?.serial?' · serial '+outP.serial:'');
-  $('oQty').value=1;$('oQty').max=x.qty;$('oQty').disabled=!!outP?.serial}
-function closeOut(){$('outCard').hidden=true;$('outBg').hidden=true;outP=null;outRow=null}
+  $('oQty').value=1;$('oQty').max=x.qty;$('oQty').disabled=!!outP?.serial;
+  if(HASM)openUse()}
+function closeOut(){$('outCard').hidden=true;$('outBg').hidden=true;outP=null;outRow=null;sayIn('oMsg','')}
 $('outBg').onclick=()=>{closeOut();say('')};
 $('oPick').onclick=e=>{const b=e.target.closest('button[data-id]');if(!b)return;const x=stock.find(s=>s.id===b.dataset.id);if(x)pickOut(x)};
 $('outCard').addEventListener('click',e=>{const b=e.target.closest('[data-oq]');if(!b)return;$('oQty').value=Math.min(outRow?.qty||1,Math.max(1,(parseInt($('oQty').value)||1)+ +b.dataset.oq))});
 $('oCancel').onclick=()=>{closeOut();say('')};
-$('outCard').onsubmit=async e=>{e.preventDefault();if(!outRow)return;if(await takeOut(outRow,Math.max(1,parseInt($('oQty').value)||1),outP?.serial))closeOut()};
+$('outCard').onsubmit=async e=>{e.preventDefault();if(!outRow)return;const q=Math.max(1,parseInt($('oQty').value)||1);
+  if(HASM){const u=readUse();if(!u)return;if(await takeOutFor(outRow,q,outP?.serial,u))closeOut();return}
+  if(await takeOut(outRow,q,outP?.serial))closeOut()};
 async function takeOut(x,qty,serial){
   const ser=serial&&(x.serials||[]).includes(serial)?serial:'';
   const {data,error}=await sb.rpc('remove_stock',{p_id:x.id,p_qty:qty,p_serial:ser});
@@ -265,6 +274,123 @@ async function takeOut(x,qty,serial){
   say('Taken out: '+qty+' × '+rowLabel(row)+' · '+(row.location||'no location')+' · left '+row.qty,row.qty?'':'warn');
   loadStock();return true;
 }
+/* ---------- stock out: what is the item used for? (customer or device repair) ---------- */
+// The last answer is offered again, so taking out several parts for the same job is quick.
+let use={purpose:'',cno:'',cname:'',billing:'',dev:null,devSer:'',note:''};
+try{Object.assign(use,JSON.parse(localStorage.getItem('inv.use')||'{}'))}catch(e){}
+const PUR={customer:'Sent to customer',repair:'Device repair'};
+const BILL={foc:'Free of charge',invoice:'To be invoiced'};
+const IST={open:'Open',sent:'Sent to accounting',invoiced:'Invoiced',cancelled:'Cancelled'};
+function setSeg(id,attr,v){document.querySelectorAll('#'+id+' button').forEach(b=>{const on=b.dataset[attr]===v;b.classList.toggle('on',on);b.setAttribute('aria-checked',on)})}
+function openUse(){
+  show('oUse',true);
+  $('oCno').value=use.cno||'';$('oCname').value=use.cname||'';$('oNote').value='';$('oDq').value='';
+  if(use.dev)use.dev=devices.find(d=>d.id===use.dev.id)||null;
+  setPurpose(use.purpose);setBilling(use.billing);showDev();
+  $('custs').innerHTML=custList().map(c=>'<option value="'+esc(c.no)+'">'+esc(c.name)+'</option>').join('');
+}
+function setPurpose(p){use.purpose=p;setSeg('oPur','p',p);show('oCust',p==='customer');show('oRep',p==='repair');show('oNoteL',!!p);sayIn('oMsg','');if(p==='repair'&&!use.dev)findDev()}
+function setBilling(b){use.billing=b;setSeg('oBill','b',b);
+  const h=b==='invoice'?'An invoice request is created for accounting.':b==='foc'?'No invoice.':'';$('oBillH').textContent=h;show('oBillH',!!h)}
+$('oPur').onclick=e=>{const b=e.target.closest('button[data-p]');if(b)setPurpose(b.dataset.p)};
+$('oBill').onclick=e=>{const b=e.target.closest('button[data-b]');if(b){setBilling(b.dataset.b);sayIn('oMsg','')}};
+// customer numbers used before, newest first, with the name last used for them
+function custList(){const m=new Map();moves.forEach(x=>{if(x.customer_no&&!m.has(x.customer_no.toLowerCase()))m.set(x.customer_no.toLowerCase(),{no:x.customer_no,name:x.customer_name})});return [...m.values()]}
+$('oCno').oninput=()=>{const c=custList().find(c=>c.no.toLowerCase()===$('oCno').value.trim().toLowerCase());if(c&&c.name&&!$('oCname').value)$('oCname').value=c.name};
+// the repaired device: chosen from the device list (search or scan); a serial without a device card is allowed too
+function showDev(){
+  const d=use.dev;show('oDevSel',!!d||!!use.devSer);show('oDevFind',!d&&!use.devSer);
+  $('oDevSel').innerHTML=d?'<div><b>'+esc(d.name)+'</b><div class="code">'+esc(['SN '+(d.serial||'–'),d.site,d.room].filter(Boolean).join(' · '))+'</div></div><button type="button" id="oDchg">Change</button>'
+    :use.devSer?'<div><b>SN '+esc(use.devSer)+'</b><div class="code">No device card</div></div><button type="button" id="oDchg">Change</button>':'';
+}
+$('oDevSel').onclick=e=>{if(e.target.closest('#oDchg')){use.dev=null;use.devSer='';showDev();findDev();$('oDq').focus()}};
+function findDev(){
+  const q=$('oDq').value.trim().toLocaleLowerCase();
+  const vis=devices.filter(d=>inB(d)&&(!outRow||!HASB||d.bereich===outRow.bereich||role==='admin'));
+  const r=q?vis.filter(d=>[d.serial,d.name,d.manufacturer,d.site,d.room].join(' ').toLocaleLowerCase().includes(q)):vis.filter(d=>d.status==='in_repair');
+  $('oDres').innerHTML=(!q&&r.length?'<p class="sub" style="margin:0 0 4px">Devices marked faulty / in repair:</p>':'')
+    +r.slice(0,6).map(d=>'<button type="button" data-dev="'+esc(d.id)+'"><span>'+esc(d.name)+(d.serial?' · SN '+esc(d.serial):'')+'</span><small>'+esc([d.site,d.room].filter(Boolean).join(' · ')||'No location set')+'</small></button>').join('')
+    +(q&&!r.length?'<p class="sub" style="margin:0 0 4px">No device found.</p>':'')
+    +(q?'<button type="button" data-free="1"><span>Use serial no "'+esc($('oDq').value.trim())+'"</span><small>Device has no card in the app</small></button>':'');
+}
+$('oDq').oninput=findDev;
+$('oDres').onclick=e=>{const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.dev){use.dev=devices.find(d=>d.id===b.dataset.dev)||null;use.devSer=''}else if(b.dataset.free){use.dev=null;use.devSer=$('oDq').value.trim()}
+  sayIn('oMsg','');showDev()};
+$('oDscan').onclick=()=>{unlockAudio();$('live').classList.add('top');openLive(t=>{
+  const p=parseCode(t);const ser=(p.serial||'').trim()||(p.kind==='Other'?p.raw.trim():'');
+  const d=ser?devices.find(x=>x.serial===ser):null;
+  if(d){use.dev=d;use.devSer='';showDev()}else{$('oDq').value=ser||p.raw||'';findDev();sayIn('oMsg',ser?'No device card with serial '+ser+'. Pick one below or use the serial as it is.':'The code has no serial number. Type it in.','warn')}
+  return false})};
+// close the camera above the stock out sheet the normal way
+new MutationObserver(()=>{if($('live').hidden)$('live').classList.remove('top')}).observe($('live'),{attributes:true,attributeFilter:['hidden']});
+function readUse(){
+  const u={purpose:use.purpose,cno:$('oCno').value.trim(),cname:$('oCname').value.trim(),billing:use.billing,dev:use.dev,devSer:use.devSer,note:$('oNote').value.trim()};
+  const bad=t=>{sayIn('oMsg',t,'err');return null};
+  if(!u.purpose)return bad('Choose what it is used for: sent to a customer or device repair.');
+  if(u.purpose==='customer'){if(!u.cno){$('oCno').focus();return bad('Enter the customer number.')}if(!u.billing)return bad('Choose "Free of charge" or "To be invoiced".')}
+  if(u.purpose==='repair'&&!u.dev&&!u.devSer)return bad('Choose the repaired device (search or scan its serial number).');
+  return u;
+}
+async function takeOutFor(x,qty,serial,u){
+  const ser=serial&&(x.serials||[]).includes(serial)?serial:'';const c=u.purpose==='customer';
+  const {data,error}=await sb.rpc('take_out',{p_id:x.id,p_qty:qty,p_serial:ser,p_purpose:u.purpose,p_customer_no:c?u.cno:'',p_customer_name:c?u.cname:'',p_billing:c?u.billing:null,
+    p_device_id:!c&&u.dev?u.dev.id:null,p_device_serial:!c&&!u.dev?u.devSer:'',p_note:u.note});
+  if(error){const m=error.message;sayIn('oMsg',m.includes('NOT_ENOUGH')?'Only '+m.split('NOT_ENOUGH:')[1]+' in stock, cannot take out '+qty+'.':m.includes('NOT_IN_STOCK')?'This row no longer exists.':m.includes('SERIAL_NOT')?'This serial number is not in stock.':m.includes('DEVICE_NOT_FOUND')?'This device no longer exists. Choose it again.':'Could not take out: '+m,'err');loadStock();return false}
+  const mv=Array.isArray(data)?data[0]:data;
+  use={...use,...u,note:''};try{localStorage.setItem('inv.use',JSON.stringify({purpose:use.purpose,cno:use.cno,cname:use.cname,billing:use.billing,dev:use.dev?{id:use.dev.id}:null,devSer:use.devSer}))}catch(e){}
+  lastAct={id:x.id,before:{...x},moveId:mv?.id};$('undoBtn').disabled=false;
+  const left=(+x.qty||0)-mv.qty;
+  say('Taken out: '+mv.qty+' × '+rowLabel(x)+' · '+(c?'customer '+u.cno+' · '+BILL[u.billing]+(u.billing==='invoice'?' (invoice request created)':''):'repair of '+(u.dev?u.dev.name+(u.dev.serial?' SN '+u.dev.serial:''):'SN '+u.devSer))+' · left '+left,left?'':'warn');
+  loadStock();loadMoves();return true;
+}
+// restore the device chosen last time once the device list is there
+const fixUseDev=()=>{if(use.dev&&!use.dev.name)use.dev=devices.find(d=>d.id===use.dev.id)||null};
+
+/* ---------- stock out log and invoice requests ---------- */
+let invF='open';
+async function loadMoves(){if(!HASM)return;const {data,error}=await fetchAll(()=>sb.from('stock_moves').select('*').order('created_at',{ascending:false}).order('id'));if(error){sayIn('invMsg','Could not load: '+error.message,'err');return}moves=data;renderInv();renderParts()}
+const mvWhat=x=>x.qty+' × '+(x.name||x.gtin||'Unnamed product');
+const mvInfo=x=>[x.gtin&&x.name?x.gtin:'',x.lot?'lot '+x.lot:'',x.expiry?'exp. '+fmtDate(x.expiry):'',x.serial?'SN '+x.serial:''].filter(Boolean).join(' · ');
+function renderInv(){
+  if(!HASM)return;
+  const all=moves.filter(x=>x.invoice_status&&inB(x)),open=all.filter(x=>x.invoice_status==='open');
+  $('invN').textContent=open.length?open.length+' open':'';
+  const rows=invF==='all'?all:all.filter(x=>x.invoice_status===invF);
+  $('invList').innerHTML=rows.length?rows.map(x=>'<div class="mv" data-id="'+esc(x.id)+'"><div class="h"><span>Customer '+esc(x.customer_no)+(x.customer_name?' · '+esc(x.customer_name):'')+bTag(x)+'</span><span class="st '+esc(x.invoice_status)+'">'+esc(IST[x.invoice_status])+'</span></div>'
+    +'<div>'+esc(mvWhat(x))+'</div><div class="code">'+esc(mvInfo(x))+'</div>'
+    +'<div class="meta">'+esc(fmtDate(x.created_at))+' · '+esc(who(x.created_by)||'–')+(x.note?' · '+esc(x.note):'')+'</div>'
+    +(x.invoice_no||x.invoice_note?'<div class="meta">'+esc([x.invoice_no?'Invoice '+x.invoice_no:'',x.invoice_note].filter(Boolean).join(' · '))+'</div>':'')
+    +(x.invoice_at?'<div class="meta">'+esc(IST[x.invoice_status])+' '+esc(fmtDate(x.invoice_at))+(x.invoice_by?' by '+esc(who(x.invoice_by)):'')+'</div>':'')
+    +'<div class="row">'+(x.invoice_status==='open'?'<button type="button" data-is="sent">Sent to accounting</button>':'')
+    +(x.invoice_status==='open'||x.invoice_status==='sent'?'<input data-ino placeholder="Invoice no" aria-label="Invoice number" value="'+esc(x.invoice_no)+'"><button type="button" class="pri" data-is="invoiced">Invoiced</button><button type="button" data-is="cancelled">Cancel request</button>':'<button type="button" data-is="open">Reopen</button>')
+    +'</div></div>').join('')
+    :'<div class="empty">'+(invF==='open'?'No open invoice requests.':'Nothing here.')+'</div>';
+}
+$('invChips').onclick=e=>{const b=e.target.closest('button[data-s]');if(!b)return;invF=b.dataset.s;document.querySelectorAll('#invChips button').forEach(x=>x.classList.toggle('on',x===b));renderInv()};
+$('invList').onclick=async e=>{const b=e.target.closest('button[data-is]');if(!b)return;const el=b.closest('.mv'),x=moves.find(m=>m.id===el.dataset.id);if(!x)return;
+  const st=b.dataset.is,upd={invoice_status:st,invoice_by:me.id,invoice_at:new Date().toISOString()};
+  const ino=el.querySelector('[data-ino]');if(ino)upd.invoice_no=ino.value.trim();
+  if(st==='cancelled'){const why=prompt('Why is no invoice needed? (optional)','');if(why===null)return;if(why.trim())upd.invoice_note=why.trim()}
+  b.disabled=true;const {error}=await sb.from('stock_moves').update(upd).eq('id',x.id);b.disabled=false;
+  sayIn('invMsg',error?'Could not save: '+error.message:'',error?'err':'');if(!error){Object.assign(x,upd);renderInv()}};
+// Opens the phone's email app with every open request listed; nothing is sent automatically.
+$('invMail').onclick=async()=>{const o=moves.filter(x=>x.invoice_status==='open'&&inB(x));if(!o.length){sayIn('invMsg','No open invoice requests.','warn');return}
+  const body='Please invoice the following items:\n\n'+o.map((x,i)=>(i+1)+'. Customer '+x.customer_no+(x.customer_name?' ('+x.customer_name+')':'')+'\n   '+mvWhat(x)+(mvInfo(x)?' · '+mvInfo(x):'')+'\n   Taken out '+fmtDate(x.created_at)+' by '+(who(x.created_by)||'–')+(x.note?' · '+x.note:'')).join('\n\n')+'\n\nService Tool';
+  location.href='mailto:'+encodeURIComponent(CFG.accountingEmail||'')+'?subject='+encodeURIComponent('Invoice requests '+fmtDate(today())+' ('+o.length+')')+'&body='+encodeURIComponent(body);
+  setTimeout(()=>{if(confirm('Mark these '+o.length+' requests as "Sent to accounting"?')){sb.from('stock_moves').update({invoice_status:'sent',invoice_by:me.id,invoice_at:new Date().toISOString()}).in('id',o.map(x=>x.id)).eq('invoice_status','open').then(({error})=>{sayIn('invMsg',error?'Could not save: '+error.message:o.length+' requests marked as sent.',error?'err':'');loadMoves()})}},800)};
+$('xMoves').onclick=()=>{const vis=moves.filter(inB);if(!vis.length){sayIn('invMsg','Nothing to export yet.','warn');return}
+  const rows=[[...(HASB?['Bereich']:[]),'Date','Product name','GTIN / code','Lot','Expiry','Serial no','Qty','From location','Used for','Customer no','Customer name','Billing','Device','Device serial no','Note','Taken out by','Invoice status','Invoice no','Invoice note']]
+    .concat(vis.map(x=>[...(HASB?[x.bereich]:[]),String(x.created_at||'').slice(0,16).replace('T',' '),x.name,x.gtin,x.lot,fmtDate(x.expiry),x.serial,x.qty,x.location,PUR[x.purpose]||x.purpose,x.customer_no,x.customer_name,BILL[x.billing]||'',x.device_name,x.device_serial,x.note,who(x.created_by),IST[x.invoice_status]||'',x.invoice_no,x.invoice_note]));
+  download('stock-out'+bSuf()+'-'+today()+'.xlsx',Sheet.writeXlsx([{name:'Stock out',rows,widths:[...(HASB?[9]:[]),17,32,18,14,12,16,6,14,16,14,24,15,24,16,24,18,18,14,24]}]),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')};
+// device page: parts taken out of stock for this device
+function renderParts(){
+  if(!HASM||!cur){show('partsBox',false);return}
+  const r=moves.filter(x=>x.device_id===cur.id||(!x.device_id&&x.device_serial&&cur.serial&&x.device_serial===cur.serial));
+  show('partsBox',r.length>0);
+  $('partsList').innerHTML=r.map(x=>'<div class="mv"><div class="h"><span>'+esc(mvWhat(x))+'</span><span class="meta">'+esc(fmtDate(x.created_at))+'</span></div><div class="code">'+esc(mvInfo(x))+'</div><div class="meta">'+esc(who(x.created_by)||'–')+(x.note?' · '+esc(x.note):'')+'</div></div>').join('');
+}
+
 /* ---------- edit a counted row afterwards ---------- */
 let edRow=null;
 function openEdit(x){
@@ -374,7 +500,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden&&scanning)c
 
 /* ================= DEVICES ================= */
 let dFilter='all',cur=null,newFiles=[],recs=[],recFm={},recEdit=null;
-async function loadDevices(){const {data,error}=await fetchAll(()=>sb.from('devices').select('*').order('next_service_on',{ascending:true,nullsFirst:false}).order('id'));if(error){sayIn('dMsg','Could not load devices: '+error.message,'err');return}devices=data;renderDevices()}
+async function loadDevices(){const {data,error}=await fetchAll(()=>sb.from('devices').select('*').order('next_service_on',{ascending:true,nullsFirst:false}).order('id'));if(error){sayIn('dMsg','Could not load devices: '+error.message,'err');return}devices=data;fixUseDev();renderDevices()}
 function dueClass(d){if(!d||d.status==='retired')return'';const t=today();if(d.next_service_on<t)return'bad';return d.next_service_on<=addMonths(t,1)?'soon':'ok'}
 function renderDevices(){
   const vis=devices.filter(inB),act=vis.filter(d=>d.status!=='retired');
@@ -410,6 +536,7 @@ function openDevice(d,pre){recEdit=null;
   const ex=Object.entries(v.extra||{});$('dExtra').hidden=!ex.length;$('dExtra').innerHTML=ex.length?'<b>From the customer list</b><dl>'+ex.map(([k,x])=>'<dt>'+esc(k)+'</dt><dd>'+esc(x)+'</dd>').join('')+'</dl>':'';
   $('dSave').textContent=d?'Save changes':'Save device';show('dDel',!!d&&role==='admin');show('histBox',!!d);show('recForm',false);
   if(d)loadRecords();else $('dName').focus();
+  renderParts();
 }
 $('devBack').onclick=()=>{cur=null;recEdit=null;show('recForm',false);show('devDetail',false);show('devList',true);sayIn('dMsg','')};
 $('devForm').onsubmit=async e=>{e.preventDefault();
