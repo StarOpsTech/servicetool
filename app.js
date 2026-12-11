@@ -18,6 +18,8 @@ const sb=window.supabase.createClient(CFG.url,CFG.key,{auth:{persistSession:true
 let me=null,role='',people={},stock=[],products={},devices=[],lastAct=null,pending=null;
 // HASM: the database has stock_moves (migrations/2026-12-11-stock-out-purpose.sql): stock out asks what the item is used for.
 let HASM=false,moves=[];
+// HASL: the database has product_levels (migrations/2026-12-11-alerts-reports.sql): minimum stock and part cost per product.
+let HASL=false,levels=[];
 
 /* ================= BEREICH (CVI / DI) ================= */
 // HASB: the database has the Bereich columns (migrations/2026-12-09-bereich.sql). Without them the app works as before.
@@ -42,7 +44,7 @@ function renderBsel(){
 $('bsel').onclick=e=>{const b=e.target.closest('button[data-b]');if(!b||b.dataset.b===selB)return;selB=b.dataset.b;
   try{localStorage.setItem('inv.bereich',selB);if(selB!=='all')localStorage.setItem('inv.lastB',selB)}catch(e){}
   renderBsel();hideCard();pending=null;closeOut();closeEdit();lastAct=null;$('undoBtn').disabled=true;say('');
-  if(cur&&!inB(cur))$('devBack').onclick();renderStock();renderDevices();renderInv()};
+  if(cur&&!inB(cur))$('devBack').onclick();renderStock();renderDevices();renderInv();aux();if(!$('tRep').hidden)renderLevels()};
 
 /* ================= AUTH ================= */
 let signup=false;
@@ -69,14 +71,17 @@ async function boot(){
   $('me').textContent=(p.full_name||me.email)+(role==='admin'?' · admin':'');$('myName').value=p.full_name||'';
   show('vApp',true);show('teamBox',role==='admin');show('impBox',role==='admin');show('impStock',role==='admin');show('impDev',role==='admin');
   HASM=!(await sb.from('stock_moves').select('id').limit(1)).error;show('invBox',HASM);
-  await Promise.all([loadPeople(),loadStock(),loadProducts(),loadDevices(),loadMoves()]);loadImports();
+  HASL=!(await sb.from('product_levels').select('id').limit(1)).error;show('repTab',role==='admin');show('lvlBox',HASL);
+  await Promise.all([loadPeople(),loadStock(),loadProducts(),loadDevices(),loadMoves(),loadLevels()]);loadImports();
   live();
 }
 async function loadPeople(){const {data}=await sb.from('profiles').select('id,full_name,role'+(HASB?',bereiche':'')).order('full_name');people={};(data||[]).forEach(p=>people[p.id]=p);renderTeam()}
 const who=id=>people[id]?.full_name||'';
 
 /* ================= TABS ================= */
-$('tabs').onclick=e=>{const b=e.target.closest('button[data-t]');if(!b)return;document.querySelectorAll('#tabs button').forEach(x=>x.classList.toggle('on',x===b));show('tStock',b.dataset.t==='stock');show('tDev',b.dataset.t==='dev');show('tSet',b.dataset.t==='set');scrollTo(0,0)};
+const TABS={home:'tHome',stock:'tStock',dev:'tDev',rep:'tRep',set:'tSet'};
+function goTab(t){document.querySelectorAll('#tabs button').forEach(x=>x.classList.toggle('on',x.dataset.t===t));Object.entries(TABS).forEach(([k,id])=>show(id,k===t));scrollTo(0,0);if(t==='rep'){renderReports();renderLevels()}}
+$('tabs').onclick=e=>{const b=e.target.closest('button[data-t]');if(b)goTab(b.dataset.t)};
 
 /* ================= REALTIME ================= */
 let rt={};
@@ -85,6 +90,7 @@ function live(){
   sb.channel('db').on('postgres_changes',{event:'*',schema:'public',table:'stock_items'},()=>soon('s',loadStock))
     .on('postgres_changes',{event:'*',schema:'public',table:'devices'},()=>soon('d',loadDevices))
     .on('postgres_changes',{event:'*',schema:'public',table:'stock_moves'},()=>soon('m',loadMoves))
+    .on('postgres_changes',{event:'*',schema:'public',table:'product_levels'},()=>soon('l',loadLevels))
     .on('postgres_changes',{event:'*',schema:'public',table:'service_records'},p=>{if(cur&&(p.new?.device_id===cur.id||p.old?.device_id===cur.id))soon('r',loadRecords)}).subscribe();
   document.addEventListener('visibilitychange',()=>{if(!document.hidden){loadStock();loadDevices();loadMoves()}});
 }
@@ -155,7 +161,7 @@ function thumb(img){const c=document.createElement('canvas'),k=Math.min(1,320/Ma
 
 /* ================= STOCK ================= */
 async function fetchAll(q){let all=[];for(let f=0;;f+=1000){const {data,error}=await q().range(f,f+999);if(error)return {error};all=all.concat(data);if(data.length<1000)return {data:all}}}
-async function loadStock(){const {data,error}=await fetchAll(()=>sb.from('stock_items').select('*').order('location').order('id'));if(error){say('Could not load the list: '+error.message,'err');return}stock=data;renderStock()}
+async function loadStock(){const {data,error}=await fetchAll(()=>sb.from('stock_items').select('*').order('location').order('id'));if(error){say('Could not load the list: '+error.message,'err');return}stock=data;renderStock();aux()}
 async function loadProducts(){const {data}=await fetchAll(()=>sb.from('products').select('*').order('gtin'));products={};(data||[]).forEach(p=>products[p.gtin]=p.name)}
 const loc=()=>$('loc').value.trim();
 function openCard(p,title){
@@ -352,7 +358,7 @@ const fixUseDev=()=>{if(use.dev&&!use.dev.name)use.dev=devices.find(d=>d.id===us
 let invF='open';
 // jump to the invoice request list (Team tab), e.g. from the message after a stock out
 function goInv(){document.querySelector('#tabs button[data-t=set]').click();invF='open';document.querySelectorAll('#invChips button').forEach(x=>x.classList.toggle('on',x.dataset.s==='open'));renderInv();$('invBox').scrollIntoView({behavior:'smooth',block:'start'})}
-async function loadMoves(){if(!HASM)return;const {data,error}=await fetchAll(()=>sb.from('stock_moves').select('*').order('created_at',{ascending:false}).order('id'));if(error){sayIn('invMsg','Could not load: '+error.message,'err');return}moves=data;renderInv();renderParts()}
+async function loadMoves(){if(!HASM)return;const {data,error}=await fetchAll(()=>sb.from('stock_moves').select('*').order('created_at',{ascending:false}).order('id'));if(error){sayIn('invMsg','Could not load: '+error.message,'err');return}moves=data;renderInv();renderParts();aux()}
 const mvWhat=x=>x.qty+' × '+(x.name||x.gtin||'Unnamed product');
 const mvInfo=x=>[x.gtin&&x.name?x.gtin:'',x.lot?'lot '+x.lot:'',x.expiry?'exp. '+fmtDate(x.expiry):'',x.serial?'SN '+x.serial:''].filter(Boolean).join(' · ');
 function renderInv(){
@@ -503,7 +509,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden&&scanning)c
 
 /* ================= DEVICES ================= */
 let dFilter='all',cur=null,newFiles=[],recs=[],recFm={},recEdit=null;
-async function loadDevices(){const {data,error}=await fetchAll(()=>sb.from('devices').select('*').order('next_service_on',{ascending:true,nullsFirst:false}).order('id'));if(error){sayIn('dMsg','Could not load devices: '+error.message,'err');return}devices=data;fixUseDev();renderDevices()}
+async function loadDevices(){const {data,error}=await fetchAll(()=>sb.from('devices').select('*').order('next_service_on',{ascending:true,nullsFirst:false}).order('id'));if(error){sayIn('dMsg','Could not load devices: '+error.message,'err');return}devices=data;fixUseDev();renderDevices();aux()}
 function dueClass(d){if(!d||d.status==='retired')return'';const t=today();if(d.next_service_on<t)return'bad';return d.next_service_on<=addMonths(t,1)?'soon':'ok'}
 function renderDevices(){
   const vis=devices.filter(inB),act=vis.filter(d=>d.status!=='retired');
@@ -922,6 +928,181 @@ function template(kind,fmt){
 }
 $('impTplX').onclick=()=>template(imp.kind,'xlsx');
 $('impTplC').onclick=()=>template(imp.kind,'csv');
+
+/* ================= PRODUCT LEVELS: minimum stock and part cost ================= */
+// One row per product and Bereich. A product is its GTIN, or its name when it has none (as in the stock list).
+const pk=x=>(x.gtin||'').trim()||'n:'+(x.name||'').trim().toLowerCase();
+const bk=x=>HASB?(x.bereich||''):'';
+let lvIdx={};
+const lvOf=x=>lvIdx[bk(x)+'|'+pk(x)];
+const costOf=x=>{const l=lvOf(x);return l&&l.unit_cost!=null?+l.unit_cost:null};
+const EUR=new Intl.NumberFormat('de-AT',{style:'currency',currency:'EUR'});
+const eur=v=>EUR.format(v||0);
+const r2=v=>Math.round((v||0)*100)/100;
+async function loadLevels(){if(!HASL)return;const {data,error}=await fetchAll(()=>sb.from('product_levels').select('*').order('id'));if(error)return;
+  levels=data;lvIdx={};levels.forEach(l=>lvIdx[(HASB?l.bereich:'')+'|'+l.pkey]=l);aux();
+  if(!$('tRep').hidden&&!$('lvlList').contains(document.activeElement))renderLevels()}
+function aux(){renderAlerts();if(!$('tRep').hidden)renderReports()}
+
+/* ================= ALERTS (home screen) ================= */
+const days=d=>Math.round((new Date(d+'T00:00')-new Date(today()+'T00:00'))/864e5);
+function lowList(){
+  const t={};stock.filter(inB).forEach(x=>{const k=bk(x)+'|'+pk(x);const o=t[k]=t[k]||{qty:0,name:'',locs:new Set()};o.qty+=+x.qty||0;if(!o.name&&x.name)o.name=x.name;if(+x.qty&&x.location)o.locs.add(x.location)});
+  return levels.filter(l=>l.min_qty>0&&inB(l)).map(l=>{const o=t[(HASB?l.bereich:'')+'|'+l.pkey];return {bereich:l.bereich,gtin:l.gtin,name:o?.name||l.name,qty:o?o.qty:0,min:l.min_qty,locs:o?[...o.locs]:[]}})
+    .filter(x=>x.qty<x.min).sort((a,b)=>a.qty/a.min-b.qty/b.min||a.name.localeCompare(b.name));
+}
+let aLowL=[],aDevL={};
+function renderAlerts(){
+  const low=HASL?lowList():[],act=devices.filter(d=>inB(d)&&d.status!=='retired');
+  const by=(a,b)=>(a.next_service_on||'').localeCompare(b.next_service_on||'');
+  const late=act.filter(d=>dueClass(d)==='bad').sort(by),soon=act.filter(d=>dueClass(d)==='soon').sort(by),rep=act.filter(d=>d.status==='in_repair');
+  aLowL=low;aDevL={};act.forEach(d=>aDevL[d.id]=d);
+  $('aLow').textContent=low.length;$('aLate').textContent=late.length;$('aSoon').textContent=soon.length;
+  $('aLow').parentNode.classList.toggle('bad',low.length>0);$('aLate').parentNode.classList.toggle('bad',late.length>0);$('aSoon').parentNode.classList.toggle('soon',soon.length>0);
+  const n=low.length+late.length;$('aBadge').textContent=n>99?'99+':n;show('aBadge',n>0);
+  const dev=(d,c)=>{const n=days(d.next_service_on);return '<button type="button" class="al '+c+'" data-dev="'+esc(d.id)+'"><div><span class="nm">'+esc(d.name)+'</span>'+bTag(d)+'<div class="meta">'+esc([d.site,d.room].filter(Boolean).join(' · ')||'No location set')+'</div><div class="code">'+esc(d.serial?'SN '+d.serial:'')+'</div></div>'
+    +'<div class="r">'+(d.next_service_on?'<span class="exp '+c+'">'+fmtDate(d.next_service_on)+'</span><div class="meta">'+(n<0?(-n)+' day'+(n===-1?'':'s')+' overdue':n===0?'today':'in '+n+' day'+(n===1?'':'s'))+'</div>':'<span class="meta">no service date</span>')+'</div></button>'};
+  const grp=(id,title,items,html)=>items.length?'<div class="agrp" id="ag-'+id+'"><h2>'+title+' <span class="badge">'+items.length+'</span></h2>'+items.map(html).join('')+'</div>':'';
+  let h=grp('low','Low stock',low,(x,i)=>'<button type="button" class="al bad" data-low="'+i+'"><div><span class="nm">'+esc(x.name||x.gtin||'Unnamed product')+'</span>'+bTag(x)+'<div class="code">'+esc(x.gtin)+'</div>'+(x.locs.length?'<div class="meta">'+esc(x.locs.join(', '))+'</div>':'')+'</div><div class="r"><span class="big">'+x.qty+'</span><div class="meta">minimum '+x.min+'</div></div><div class="bar2"><i style="width:'+Math.round(100*x.qty/x.min)+'%"></i></div></button>')
+    +grp('late','Service overdue',late,d=>dev(d,'bad'))+grp('soon','Service due in the next 30 days',soon,d=>dev(d,'soon'))+grp('rep','Faulty / in repair',rep,d=>dev(d,d.status==='in_repair'&&dueClass(d)==='bad'?'bad':''));
+  if(!h)h='<div class="allok">Nothing needs attention'+(HASB&&selB!=='all'?' in '+esc(selB):'')+'.</div>';
+  const hasMin=levels.some(l=>l.min_qty>0);
+  if(!HASL)h+='<p class="msg'+(role==='admin'?' warn':'')+'">'+(role==='admin'?'Low stock alerts need a one-time database update: run <b>migrations/2026-12-11-alerts-reports.sql</b> in the Supabase SQL editor.':'Low stock alerts are not set up yet.')+'</p>';
+  else if(!hasMin)h+='<p class="msg">No minimum stock levels are set yet, so there are no low stock alerts. '+(role==='admin'?'Set them under <b>Reports → Minimum stock & part costs</b>.':'An admin sets them.')+'</p>';
+  $('aList').innerHTML=h;
+}
+$('aStats').onclick=e=>{const b=e.target.closest('[data-go]');if(!b)return;const g=$('ag-'+b.dataset.go);if(g)g.scrollIntoView({behavior:'smooth',block:'start'})};
+$('aList').onclick=e=>{const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.dev){const d=aDevL[b.dataset.dev];if(d){goTab('dev');openDevice(d)}return}
+  if(b.dataset.low){const x=aLowL[+b.dataset.low];if(!x)return;goTab('stock');$('q').value=x.gtin||x.name;renderStock()}};
+
+/* ================= REPORTS (admins) ================= */
+const ld=ts=>{const d=new Date(ts);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const monL=ym=>MON[+ym.slice(5,7)-1]+' '+ym.slice(0,4);
+function period(){
+  const v=$('rPer').value,t=today(),y=+t.slice(0,4),m=+t.slice(5,7);
+  const ym=(Y,M)=>{const d=new Date(Y,M-1,1);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')};
+  const end=s=>{const d=new Date(+s.slice(0,4),+s.slice(5,7),0);return s+'-'+String(d.getDate()).padStart(2,'0')};
+  if(v==='m0')return [ym(y,m)+'-01',t];
+  if(v==='m1'){const s=ym(y,m-1);return [s+'-01',end(s)]}
+  if(v==='q0')return [ym(y,m-2)+'-01',t];
+  if(v==='y0')return [y+'-01-01',t];
+  if(v==='y1')return [(y-1)+'-01-01',(y-1)+'-12-31'];
+  if(v==='cus')return [$('rFrom').value||'0000-01-01',$('rTo').value||'9999-12-31'];
+  return ['0000-01-01','9999-12-31'];
+}
+function perLabel(){const [f,t]=period(),v=$('rPer').value;if(v==='all')return 'All time';
+  const a=f==='0000-01-01'?'start':fmtDate(f),b=t==='9999-12-31'?'today':fmtDate(t);return $('rPer').selectedOptions[0].text.replace('Custom…','Custom')+': '+a+' – '+b}
+const bLabel=()=>HASB?(selB==='all'?(myB.length>1?'CVI + DI':myB[0]):selB):'';
+$('rPer').onchange=()=>{const c=$('rPer').value==='cus';show('rFrom',c);show('rTo',c);if(c&&!$('rFrom').value){$('rFrom').value=today().slice(0,8)+'01';$('rTo').value=today()}renderReports()};
+$('rFrom').onchange=$('rTo').onchange=()=>renderReports();
+let R=null;
+function buildReport(){
+  const [f,t]=period();
+  const pm=moves.filter(x=>inB(x)&&(()=>{const d=ld(x.created_at);return d>=f&&d<=t})());
+  const val=x=>{const c=costOf(x);return c==null?null:c*x.qty};
+  const sum=(a,fn)=>a.reduce((s,x)=>s+(fn(x)||0),0);
+  const cust=pm.filter(x=>x.purpose==='customer'),repr=pm.filter(x=>x.purpose==='repair'),foc=cust.filter(x=>x.billing==='foc'),inv=cust.filter(x=>x.billing==='invoice');
+  // per customer
+  const cm={};cust.forEach(x=>{const k=x.customer_no.toLowerCase();const o=cm[k]=cm[k]||{no:x.customer_no,name:'',lines:[],units:0,foc:0,focVal:0,focMiss:0,inv:0};if(!o.name&&x.customer_name)o.name=x.customer_name;o.lines.push(x);o.units+=x.qty;
+    if(x.billing==='foc'){o.foc+=x.qty;const v=val(x);if(v==null)o.focMiss++;else o.focVal+=v}else o.inv+=x.qty});
+  const byCust=Object.values(cm).sort((a,b)=>b.units-a.units||a.no.localeCompare(b.no));
+  // per device
+  const dIdx={};devices.forEach(d=>dIdx[d.id]=d);
+  const dm={};repr.forEach(x=>{const k=x.device_id||'s:'+x.device_serial.toLowerCase();const d=x.device_id?dIdx[x.device_id]:null;
+    const o=dm[k]=dm[k]||{name:d?.name||x.device_name||'Device without card',serial:d?.serial||x.device_serial,site:d?[d.site,d.room].filter(Boolean).join(' · '):'',lines:[],units:0,val:0,miss:0,last:''};
+    o.lines.push(x);o.units+=x.qty;const v=val(x);if(v==null)o.miss++;else o.val+=v;const dd=ld(x.created_at);if(dd>o.last)o.last=dd});
+  const byDev=Object.values(dm).sort((a,b)=>b.units-a.units||a.name.localeCompare(b.name));
+  // free of charge per product
+  const fm={};foc.forEach(x=>{const k=bk(x)+'|'+pk(x);const o=fm[k]=fm[k]||{bereich:x.bereich,name:x.name||x.gtin||'Unnamed product',gtin:x.gtin,units:0,cost:costOf(x)};o.units+=x.qty});
+  const byFoc=Object.values(fm).map(o=>({...o,val:o.cost==null?null:o.cost*o.units})).sort((a,b)=>(b.val??-1)-(a.val??-1)||b.units-a.units);
+  const focVal=sum(byFoc,o=>o.val),focMiss=byFoc.filter(o=>o.cost==null);
+  // invoice requests per month
+  const im={};inv.forEach(x=>{const k=ld(x.created_at).slice(0,7);const o=im[k]=im[k]||{m:k,n:0,units:0,open:0,sent:0,invoiced:0,cancelled:0,val:0,miss:0};o.n++;o.units+=x.qty;o[x.invoice_status]=(o[x.invoice_status]||0)+1;const v=val(x);if(v==null)o.miss++;else o.val+=v});
+  const byMon=Object.values(im).sort((a,b)=>b.m.localeCompare(a.m));
+  return {f,t,pm,cust,repr,foc,inv,byCust,byDev,byFoc,focVal,focMiss,byMon,
+    units:sum(pm,x=>x.qty),custU:sum(cust,x=>x.qty),repU:sum(repr,x=>x.qty),focU:sum(foc,x=>x.qty),invOpen:inv.filter(x=>x.invoice_status==='open').length};
+}
+let rOpen=new Set();
+function renderReports(){
+  if(role!=='admin')return;
+  $('rSub').textContent=perLabel()+(bLabel()?' · '+bLabel():'');
+  if(!HASM){show('rMsg',true);$('rMsg').innerHTML='Reports use the stock out log. Run <b>migrations/2026-12-11-stock-out-purpose.sql</b> once in the Supabase SQL editor.';['rStats','rCust','rDev','rFoc','rInv'].forEach(id=>$(id).innerHTML='');return}
+  show('rMsg',!HASL);if(!HASL)$('rMsg').innerHTML='Part costs need a one-time database update: run <b>migrations/2026-12-11-alerts-reports.sql</b> in the Supabase SQL editor. Until then values show as "no cost".';
+  const r=R=buildReport();
+  $('rStats').innerHTML=[[r.units,'units taken out'],[r.custU,'sent to customers'],[r.repU,'used for repairs'],[eur(r.focVal),'free of charge, at part cost'+(r.focMiss.length?' ('+r.focMiss.length+' without cost)':'')],[r.inv.length,'invoice requests'+(r.invOpen?' ('+r.invOpen+' open)':'')]]
+    .map(([v,l])=>'<div class="stat"><b>'+esc(v)+'</b><span>'+esc(l)+'</span></div>').join('');
+  const none='<div class="empty">Nothing in this period.</div>';
+  const td=(v,l,c)=>'<td'+(c?' class="'+c+'"':'')+(l?' data-l="'+esc(l)+'"':'')+'>'+v+'</td>';
+  const mv=x=>'<tr class="det"><td colspan="9">'+esc(fmtDate(x.created_at))+' · '+esc(mvWhat(x))+(x.billing?' · '+esc(BILL[x.billing]):'')+(x.purpose==='customer'&&x.billing==='invoice'?' · '+esc(IST[x.invoice_status]):'')+(costOf(x)!=null?' · '+eur(costOf(x)*x.qty):'')+(x.note?' · '+esc(x.note):'')+'</td></tr>';
+  const val=(v,m)=>v||!m?eur(v):'<span class="exp soon">no cost</span>';
+  $('rCust').innerHTML=r.byCust.length?'<div class="scroll"><table class="rtab"><thead><tr><th>Customer</th><th class="num">Units</th><th class="num">Free of charge</th><th class="num">Value FOC</th><th class="num">To be invoiced</th></tr></thead><tbody>'
+    +r.byCust.map((o,i)=>{const k='c'+o.no.toLowerCase(),op=rOpen.has(k);return '<tr class="clk'+(op?' open':'')+'" data-k="'+esc(k)+'">'+td('<span class="tw"></span><b>'+esc(o.no)+'</b>'+(o.name?' · '+esc(o.name):''))+td(o.units,'Units','num')+td(o.foc,'Free of charge','num')+td(o.foc?val(o.focVal,o.focMiss)+(o.focMiss&&o.focVal?' +?':''):'–','Value FOC','num')+td(o.inv,'To be invoiced','num')+'</tr>'+(op?o.lines.map(mv).join(''):'')}).join('')
+    +'<tr class="tot">'+td('Total ('+r.byCust.length+' customer'+(r.byCust.length===1?'':'s')+')')+td(r.custU,'Units','num')+td(r.focU,'Free of charge','num')+td(eur(r.focVal),'Value FOC','num')+td(r.custU-r.focU,'To be invoiced','num')+'</tr></tbody></table></div>':none;
+  $('rDev').innerHTML=r.byDev.length?'<div class="scroll"><table class="rtab"><thead><tr><th>Device</th><th class="num">Units</th><th class="num">Value at cost</th><th class="num">Last used</th></tr></thead><tbody>'
+    +r.byDev.map(o=>{const k='d'+o.name+'|'+o.serial,op=rOpen.has(k);return '<tr class="clk'+(op?' open':'')+'" data-k="'+esc(k)+'">'+td('<span class="tw"></span><b>'+esc(o.name)+'</b>'+(o.serial?' · SN '+esc(o.serial):'')+(o.site?'<div class="code">'+esc(o.site)+'</div>':''))+td(o.units,'Units','num')+td(val(o.val,o.miss)+(o.miss&&o.val?' +?':''),'Value at cost','num')+td(fmtDate(o.last),'Last used','num')+'</tr>'+(op?o.lines.map(mv).join(''):'')}).join('')
+    +'<tr class="tot">'+td('Total ('+r.byDev.length+' device'+(r.byDev.length===1?'':'s')+')')+td(r.repU,'Units','num')+td(val(r.byDev.reduce((s,o)=>s+o.val,0),r.byDev.some(o=>o.miss)),'Value at cost','num')+td('','','num')+'</tr></tbody></table></div>':none;
+  $('rFocSub').innerHTML='Parts given to customers without an invoice, valued at today\'s part cost.'+(r.focMiss.length?' <b>'+r.focMiss.length+' product'+(r.focMiss.length===1?' has':'s have')+' no cost yet</b>'+(HASL?' – set it under Minimum stock & part costs below.':'.'):'');
+  $('rFoc').innerHTML=r.byFoc.length?'<div class="scroll"><table class="rtab"><thead><tr><th>Product</th><th class="num">Units</th><th class="num">Unit cost</th><th class="num">Value</th></tr></thead><tbody>'
+    +r.byFoc.map(o=>'<tr>'+td('<b>'+esc(o.name)+'</b>'+bTag(o)+(o.gtin?'<div class="code">'+esc(o.gtin)+'</div>':''))+td(o.units,'Units','num')+td(o.cost==null?'<span class="exp soon">no cost</span>':eur(o.cost),'Unit cost','num')+td(o.val==null?'–':eur(o.val),'Value','num')+'</tr>').join('')
+    +'<tr class="tot">'+td('Total')+td(r.focU,'Units','num')+td('','','num')+td(eur(r.focVal)+(r.focMiss.length?' +?':''),'Value','num')+'</tr></tbody></table></div>':none;
+  $('rInv').innerHTML=r.byMon.length?'<div class="scroll"><table class="rtab"><thead><tr><th>Month</th><th class="num">Requests</th><th class="num">Units</th><th class="num">Open</th><th class="num">Sent</th><th class="num">Invoiced</th><th class="num">Cancelled</th><th class="num">Value at cost</th></tr></thead><tbody>'
+    +r.byMon.map(o=>'<tr>'+td('<b>'+monL(o.m)+'</b>')+td(o.n,'Requests','num')+td(o.units,'Units','num')+td(o.open||0,'Open','num')+td(o.sent||0,'Sent','num')+td(o.invoiced||0,'Invoiced','num')+td(o.cancelled||0,'Cancelled','num')+td(val(o.val,o.miss)+(o.miss&&o.val?' +?':''),'Value at cost','num')+'</tr>').join('')
+    +(r.byMon.length>1?'<tr class="tot">'+td('Total')+td(r.inv.length,'Requests','num')+td(r.inv.reduce((s,x)=>s+x.qty,0),'Units','num')+['open','sent','invoiced','cancelled'].map(s=>td(r.inv.filter(x=>x.invoice_status===s).length,IST[s],'num')).join('')+td(val(r.byMon.reduce((s,o)=>s+o.val,0),r.byMon.some(o=>o.miss)),'Value at cost','num')+'</tr>':'')+'</tbody></table></div>':none;
+}
+['rCust','rDev'].forEach(id=>$(id).onclick=e=>{const tr=e.target.closest('tr.clk');if(!tr)return;const k=tr.dataset.k;rOpen.has(k)?rOpen.delete(k):rOpen.add(k);renderReports()});
+$('rPrint').onclick=()=>{$('rPrintMeta').textContent='Service Tool report · '+$('rSub').textContent+' · printed '+fmtDate(today());window.print()};
+$('rXls').onclick=()=>{if(!HASM)return;const r=R||buildReport();const B=HASB?['Bereich']:[];const cost=x=>{const c=costOf(x);return c==null?'':r2(c)},val=x=>{const c=costOf(x);return c==null?'':r2(c*x.qty)};
+  const sum=[['Service Tool report',''],['Period',perLabel()],...(HASB?[['Bereich',bLabel()]]:[]),['Created',fmtDate(today())+' by '+(who(me.id)||me.email)],['',''],
+    ['Units taken out',r.units],['Sent to customers (units)',r.custU],['Used for repairs (units)',r.repU],['Free of charge (units)',r.focU],['Free of charge value at part cost (EUR)',r2(r.focVal)],['Free of charge products without cost',r.focMiss.length],['Invoice requests',r.inv.length],['Invoice requests still open',r.invOpen]];
+  const cu=[['Customer no','Customer name','Units','Free of charge units','Free of charge value (EUR)','FOC lines without cost','To be invoiced units']].concat(r.byCust.map(o=>[o.no,o.name,o.units,o.foc,r2(o.focVal),o.focMiss,o.inv]));
+  const de=[['Device','Serial no','Customer / site','Units','Value at cost (EUR)','Lines without cost','Last used']].concat(r.byDev.map(o=>[o.name,o.serial,o.site,o.units,r2(o.val),o.miss,fmtDate(o.last)]));
+  const fo=[[...B,'Product name','GTIN / code','Units','Unit cost (EUR)','Value (EUR)']].concat(r.byFoc.map(o=>[...(HASB?[o.bereich]:[]),o.name,o.gtin,o.units,o.cost==null?'no cost':r2(o.cost),o.val==null?'':r2(o.val)]));
+  const mo=[['Month','Requests','Units','Open','Sent to accounting','Invoiced','Cancelled','Value at cost (EUR)']].concat(r.byMon.map(o=>[monL(o.m),o.n,o.units,o.open||0,o.sent||0,o.invoiced||0,o.cancelled||0,r2(o.val)]));
+  const li=[[...B,'Date','Product name','GTIN / code','Lot','Serial no','Qty','Unit cost (EUR)','Value (EUR)','Used for','Customer no','Customer name','Billing','Device','Device serial no','Note','Taken out by','Invoice status','Invoice no']]
+    .concat(r.pm.map(x=>[...(HASB?[x.bereich]:[]),String(x.created_at||'').slice(0,16).replace('T',' '),x.name,x.gtin,x.lot,x.serial,x.qty,cost(x),val(x),PUR[x.purpose]||x.purpose,x.customer_no,x.customer_name,BILL[x.billing]||'',x.device_name,x.device_serial,x.note,who(x.created_by),IST[x.invoice_status]||'',x.invoice_no]));
+  download('report'+bSuf()+'-'+r.f.replace('0000-01-01','start')+'-to-'+r.t.replace('9999-12-31',today())+'.xlsx',Sheet.writeXlsx([
+    {name:'Summary',rows:sum,widths:[40,40]},{name:'By customer',rows:cu,widths:[14,28,8,12,14,12,12]},{name:'By device',rows:de,widths:[28,16,28,8,14,12,12]},
+    {name:'Free of charge',rows:fo,widths:[...(HASB?[9]:[]),32,18,8,12,12]},{name:'Invoice requests',rows:mo,widths:[12,10,8,8,12,10,10,14]},
+    {name:'Stock out lines',rows:li,widths:[...(HASB?[9]:[]),17,32,18,14,16,6,10,10,16,14,24,15,24,16,24,18,18,14]}]),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')};
+
+/* ---------- minimum stock and part costs (admins) ---------- */
+let lvlF='all';
+function lvlRows(){
+  const m={};
+  stock.filter(inB).forEach(x=>{const k=bk(x)+'|'+pk(x);const o=m[k]=m[k]||{bereich:x.bereich,pkey:pk(x),gtin:x.gtin,name:'',qty:0};o.qty+=+x.qty||0;if(!o.name&&x.name)o.name=x.name});
+  moves.filter(inB).forEach(x=>{const k=bk(x)+'|'+pk(x);if(!m[k])m[k]={bereich:x.bereich,pkey:pk(x),gtin:x.gtin,name:x.name,qty:0}});
+  levels.filter(inB).forEach(l=>{const k=(HASB?l.bereich:'')+'|'+l.pkey;if(!m[k])m[k]={bereich:l.bereich,pkey:l.pkey,gtin:l.gtin,name:l.name,qty:0}});
+  return Object.entries(m).map(([k,o])=>({...o,k,lv:lvIdx[k]||null})).sort((a,b)=>(a.name||a.gtin).localeCompare(b.name||b.gtin));
+}
+function renderLevels(){
+  if(!HASL||role!=='admin')return;
+  const q=$('lvlQ').value.trim().toLocaleLowerCase();
+  let rows=lvlRows();
+  if(q)rows=rows.filter(o=>[o.name,o.gtin].join(' ').toLocaleLowerCase().includes(q));
+  if(lvlF==='nocost')rows=rows.filter(o=>o.lv?.unit_cost==null);if(lvlF==='min')rows=rows.filter(o=>o.lv?.min_qty>0);
+  const n=rows.length;rows=rows.slice(0,200);
+  const nv=v=>v==null?'':String(v);
+  $('lvlList').innerHTML=n?'<div class="lvlh"><span>Product · in stock</span><span>Minimum</span><span>Cost (EUR)</span></div>'+rows.map(o=>{const low=o.lv?.min_qty>0&&o.qty<o.lv.min_qty;return '<div class="lvl" data-k="'+esc(o.k)+'"><div><span class="nm">'+esc(o.name||o.gtin||'Unnamed product')+'</span>'+bTag(o)+'<div class="code">'+esc(o.gtin)+(o.gtin?' · ':'')+'in stock: <span'+(low?' class="exp bad"':'')+'>'+o.qty+'</span></div></div>'
+    +'<label><span class="lt">Minimum</span><input type="number" inputmode="numeric" min="0" step="1" data-f="min_qty" value="'+esc(nv(o.lv?.min_qty))+'" placeholder="–"></label>'
+    +'<label><span class="lt">Cost €</span><input type="text" inputmode="decimal" data-f="unit_cost" value="'+esc(o.lv?.unit_cost==null?'':(+o.lv.unit_cost).toFixed(2).replace('.',','))+'" placeholder="–"></label></div>'}).join('')+(n>200?'<p class="sub">Showing 200 of '+n+'. Search to find others.</p>':'')
+    :'<div class="empty">'+(q||lvlF!=='all'?'No products match.':'No products in stock yet.')+'</div>';
+  lvlMap={};rows.forEach(o=>lvlMap[o.k]=o);
+}
+let lvlMap={};
+$('lvlQ').oninput=renderLevels;
+$('lvlChips').onclick=e=>{const b=e.target.closest('button[data-f]');if(!b)return;lvlF=b.dataset.f;document.querySelectorAll('#lvlChips button').forEach(x=>x.classList.toggle('on',x===b));renderLevels()};
+$('lvlList').addEventListener('change',async e=>{const inp=e.target.closest('input[data-f]');if(!inp)return;const row=inp.closest('.lvl'),o=lvlMap[row.dataset.k];if(!o)return;
+  const f=inp.dataset.f,raw=inp.value.trim().replace(/\s|€/g,'');let v=null;
+  if(raw){if(f==='min_qty'){v=parseInt(raw,10);if(!(v>=0)||String(v)!==raw){sayIn('lvlMsg','Minimum must be a whole number (0 or more).','err');inp.focus();return}}
+    else{v=Number(raw.includes(',')?raw.replace(/\./g,'').replace(',','.'):raw);if(!(v>=0)){sayIn('lvlMsg','Cost must be a number, for example 12,50.','err');inp.focus();return}v=r2(v)}}
+  const rec={bereich:o.bereich||newB(),pkey:o.pkey,gtin:o.gtin||'',name:o.name||'',min_qty:o.lv?.min_qty??null,unit_cost:o.lv?.unit_cost??null,updated_by:me.id,updated_at:new Date().toISOString()};rec[f]=v;
+  const {data,error}=await sb.from('product_levels').upsert(rec,{onConflict:'bereich,pkey'}).select().single();
+  if(error){sayIn('lvlMsg','Could not save: '+error.message,'err');return}
+  sayIn('lvlMsg','');o.lv=data;lvIdx[o.k]=data;const i=levels.findIndex(l=>l.id===data.id);if(i>=0)levels[i]=data;else levels.push(data);
+  if(f==='unit_cost')inp.value=v==null?'':v.toFixed(2).replace('.',',');
+  row.classList.add('saved');setTimeout(()=>row.classList.remove('saved'),1200);aux()});
 
 /* ================= TEAM ================= */
 const ROLE={pending:'Pending',tech:'Technician',admin:'Admin'};
