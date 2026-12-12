@@ -25,6 +25,7 @@
  --bg:#faf8f7;--sf:#ffffff;--ink:#1c1917;--mut:#6f6461;--line:#e8e2df;--soft:#f3efed;
  --g:#d62e23;--gh:#ad2119;--gi:#ffffff;--gs:#fdecea;--gt:#b4261d;
  --dark:#1b1716;--dark2:#2a2422;--bink:#faf8f7;--bmut:#cfc6c2;--bline:#4a413e;--hot:#ec3013;
+ --out:var(--g);--outh:var(--gh);--inon:var(--sf);--inonink:var(--ink);
  --font:"Inter";
  --amb:#8a5300;--ambs:#fff3e0;--red:#b3261e;--reds:#fde7e6;--ok:#1f6f43;--oks:#e6f4ec;
  --r:14px;--sh:0 1px 2px rgba(28,25,23,.06),0 4px 16px rgba(28,25,23,.06);
@@ -212,8 +213,12 @@ textarea{min-height:90px}
 .seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;background:var(--soft);border:1px solid var(--line);border-radius:14px;margin-bottom:14px}
 .seg button{border:0;background:none;min-height:42px;border-radius:10px;color:var(--mut)}
 .seg button.on{background:var(--sf);color:var(--ink);box-shadow:var(--sh)}
-.seg button[data-m=out].on{background:var(--g);color:#fff}
-#left.outm .scan{background:var(--g)}
+.seg button[data-m=in].on{background:var(--inon);color:var(--inonink)}
+.seg button[data-m=out].on{background:var(--out);color:#fff}
+#left.outm .scan{background:var(--out)}
+#left.outm #kbGo,#outCard .pri{background:var(--out);border-color:var(--out)}
+#left.outm #kbGo:hover,#outCard .pri:hover{background:var(--outh);border-color:var(--outh)}
+#outCard{border-top-color:var(--out)}
 #left.outm .scan svg,#left.outm .scan .beam{color:#fff;background-color:transparent}
 #left.outm .scan .beam{background:#fff;box-shadow:0 0 12px #fff}
 #left.outm #manualBtn{display:none}
@@ -227,7 +232,7 @@ textarea{min-height:90px}
 .card.ed .fld{grid-template-columns:78px 1fr}
 .card.ed .fld .ai{font-family:inherit;font-size:13px}
 .sheetbg{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:24}
-.lmode{position:absolute;z-index:2;left:50%;top:calc(46px + env(safe-area-inset-top,0px));transform:translateX(-50%);margin:0;background:var(--g);color:#fff;font-weight:700;font-size:14px;letter-spacing:.06em;padding:6px 14px;border-radius:99px}
+.lmode{position:absolute;z-index:2;left:50%;top:calc(46px + env(safe-area-inset-top,0px));transform:translateX(-50%);margin:0;background:var(--out);color:#fff;font-weight:700;font-size:14px;letter-spacing:.06em;padding:6px 14px;border-radius:99px}
 .pick{display:grid;gap:6px;margin-bottom:6px}
 .pick button{text-align:left;display:grid;grid-template-columns:1fr auto;gap:2px 10px;font-weight:500}
 .pick button b{font-size:18px;grid-row:span 2;align-self:center}
