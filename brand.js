@@ -1,6 +1,6 @@
 /* Brand (white label). Loaded in <head> right after config.js.
    Default: the Asteria look built into index.html. A deployment picks another brand in config.js:
-     window.APP_CONFIG = { url, key, brand: "bracco" }
+     window.APP_CONFIG = { url, key, brand: "acme" }
    which loads brands/<id>/brand.js; that file calls setBrand({...}) (see brands/README.md).
    Nothing about a customer is hard-coded in the app: name, logos, colours, font, icons and manifest come from here. */
 (()=>{
