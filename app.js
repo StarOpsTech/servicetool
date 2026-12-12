@@ -385,7 +385,7 @@ $('invList').onclick=async e=>{const b=e.target.closest('button[data-is]');if(!b
   sayIn('invMsg',error?'Could not save: '+error.message:'',error?'err':'');if(!error){Object.assign(x,upd);renderInv()}};
 // Opens the phone's email app with every open request listed; nothing is sent automatically.
 $('invMail').onclick=async()=>{const o=moves.filter(x=>x.invoice_status==='open'&&inB(x));if(!o.length){sayIn('invMsg','No open invoice requests.','warn');return}
-  const body='Please invoice the following items:\n\n'+o.map((x,i)=>(i+1)+'. Customer '+x.customer_no+(x.customer_name?' ('+x.customer_name+')':'')+'\n   '+mvWhat(x)+(mvInfo(x)?' · '+mvInfo(x):'')+'\n   Taken out '+fmtDate(x.created_at)+' by '+(who(x.created_by)||'–')+(x.note?' · '+x.note:'')).join('\n\n')+'\n\nService Tool';
+  const body='Please invoice the following items:\n\n'+o.map((x,i)=>(i+1)+'. Customer '+x.customer_no+(x.customer_name?' ('+x.customer_name+')':'')+'\n   '+mvWhat(x)+(mvInfo(x)?' · '+mvInfo(x):'')+'\n   Taken out '+fmtDate(x.created_at)+' by '+(who(x.created_by)||'–')+(x.note?' · '+x.note:'')).join('\n\n')+'\n\n'+BRAND.name;
   location.href='mailto:'+encodeURIComponent(CFG.accountingEmail||'')+'?subject='+encodeURIComponent('Invoice requests '+fmtDate(today())+' ('+o.length+')')+'&body='+encodeURIComponent(body);
   setTimeout(()=>{if(confirm('Mark these '+o.length+' requests as "Sent to accounting"?')){sb.from('stock_moves').update({invoice_status:'sent',invoice_by:me.id,invoice_at:new Date().toISOString()}).in('id',o.map(x=>x.id)).eq('invoice_status','open').then(({error})=>{sayIn('invMsg',error?'Could not save: '+error.message:o.length+' requests marked as sent.',error?'err':'');loadMoves()})}},800)};
 $('xMoves').onclick=()=>{const vis=moves.filter(inB);if(!vis.length){sayIn('invMsg','Nothing to export yet.','warn');return}
@@ -1052,9 +1052,9 @@ function renderReports(){
     +(r.byMon.length>1?'<tr class="tot">'+td('Total')+td(r.inv.length,'Requests','num')+td(r.inv.reduce((s,x)=>s+x.qty,0),'Units','num')+['open','sent','invoiced','cancelled'].map(s=>td(r.inv.filter(x=>x.invoice_status===s).length,IST[s],'num')).join('')+td(val(r.byMon.reduce((s,o)=>s+o.val,0),r.byMon.some(o=>o.miss)),'Value at cost','num')+'</tr>':'')+'</tbody></table></div>':none;
 }
 ['rCust','rDev'].forEach(id=>$(id).onclick=e=>{const tr=e.target.closest('tr.clk');if(!tr)return;const k=tr.dataset.k;rOpen.has(k)?rOpen.delete(k):rOpen.add(k);renderReports()});
-$('rPrint').onclick=()=>{$('rPrintMeta').textContent='Service Tool report · '+$('rSub').textContent+' · printed '+fmtDate(today());window.print()};
+$('rPrint').onclick=()=>{$('rPrintMeta').textContent=BRAND.name+' report · '+$('rSub').textContent+' · printed '+fmtDate(today());window.print()};
 $('rXls').onclick=()=>{if(!HASM)return;const r=R||buildReport();const B=HASB?['Bereich']:[];const cost=x=>{const c=costOf(x);return c==null?'':r2(c)},val=x=>{const c=costOf(x);return c==null?'':r2(c*x.qty)};
-  const sum=[['Service Tool report',''],['Period',perLabel()],...(HASB?[['Bereich',bLabel()]]:[]),['Created',fmtDate(today())+' by '+(who(me.id)||me.email)],['',''],
+  const sum=[[BRAND.name+' report',''],['Period',perLabel()],...(HASB?[['Bereich',bLabel()]]:[]),['Created',fmtDate(today())+' by '+(who(me.id)||me.email)],['',''],
     ['Units taken out',r.units],['Sent to customers (units)',r.custU],['Used for repairs (units)',r.repU],['Free of charge (units)',r.focU],['Free of charge value at part cost (EUR)',r2(r.focVal)],['Free of charge products without cost',r.focMiss.length],['Invoice requests',r.inv.length],['Invoice requests still open',r.invOpen]];
   const cu=[['Customer no','Customer name','Units','Free of charge units','Free of charge value (EUR)','FOC lines without cost','To be invoiced units']].concat(r.byCust.map(o=>[o.no,o.name,o.units,o.foc,r2(o.focVal),o.focMiss,o.inv]));
   const de=[['Device','Serial no','Customer / site','Units','Value at cost (EUR)','Lines without cost','Last used']].concat(r.byDev.map(o=>[o.name,o.serial,o.site,o.units,r2(o.val),o.miss,fmtDate(o.last)]));

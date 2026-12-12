@@ -1,9 +1,9 @@
 // Service worker: makes the app installable and lets the shell open offline.
 // Never touches Supabase (other origin) or non-GET requests: data and uploads always go to the network.
-const CACHE = "servicetool-v10";
+const CACHE = "servicetool-v11";
 const SHELL = ["./", "index.html", "app.js", "sheet.js", "pwa.js", "config.js", "supabase.js", "zxing.min.js", "manifest.json",
   "brand/icon-192.png", "brand/icon-512.png", "brand/apple-icon.png", "brand/icon.png",
-  "brand/asteria-logo-light-text.svg", "brand/asteria-logo-dark-text.svg"];
+  "brand/asteria-logo-light-text.svg", "brand/asteria-logo-dark-text.svg", "brand.js"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: "reload" })))).then(() => self.skipWaiting()));

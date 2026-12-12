@@ -11,6 +11,8 @@ Phone-first web app for a service team:
 - **Reports** (admins) – for a period (this month, last month, last 3 months, this or last year, all time or custom) and the selected Bereich: parts used per customer and per device, the value of parts given free of charge (at part cost), and invoice requests per month with their status. One Excel file with all tables and the stock out lines, and a print / PDF view for management. Admins set a **minimum stock level** and a **part cost (EUR)** per product here; products without a cost are flagged.
 - **Team & backup** – sign-up with admin approval (admin / technician roles), Excel exports (stock: one file with every row and a product totals sheet), full JSON backup.
 
+- **Brands (white label)** – name, logo, colours, font, icons and home screen manifest come from a brand, not from the code. Without one the app looks like Asteria. See `brands/README.md`.
+
 Static site (GitHub Pages) + Supabase (database, auth, file storage). Database schema: `schema.sql`. Connection settings: `config.js` (publishable key only; access is enforced by row level security).
 
 Libraries bundled locally: `@supabase/supabase-js` 2.120.0, `@zxing/library` 0.21.3.
