@@ -14,6 +14,7 @@ window.APP_CONFIG = { url: "...", key: "...", brand: "acme" };
 |---|---|
 | `name`, `short`, `org`, `team` | Page title / app name, short name (home screen, top bar), company name, sign-in footer |
 | `theme` | Browser bar colour |
+| `poweredBy` | `true` shows "Powered by" + the Asteria logo at the bottom of every screen |
 | `manifest` | PWA manifest in the brand folder (paths in it are relative to that folder) |
 | `icons` | `i32`, `i192`, `apple` |
 | `logo` | `onLight` / `onDark` SVG and optional pixel heights (`bar`, `auth`, `print`, `live`) |
