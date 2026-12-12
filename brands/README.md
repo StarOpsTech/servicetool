@@ -5,7 +5,7 @@ The app has no customer hard-coded. Without a brand it shows the default Asteria
 To give one deployment another look, set `brand` in that deployment's `config.js`:
 
 ```js
-window.APP_CONFIG = { url: "...", key: "...", brand: "bracco" };
+window.APP_CONFIG = { url: "...", key: "...", brand: "acme" };
 ```
 
 `brand.js` then loads `brands/<id>/brand.js`, which calls `setBrand({...})` with:
